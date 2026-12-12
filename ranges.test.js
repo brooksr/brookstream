@@ -1,0 +1,15 @@
+const {test} = require('node:test')
+const assert = require('node:assert/strict')
+const {readRanges,action} = require('./ranges')
+test('opt in and never auto-skip suggestions', () => {
+  const list = readRanges({maybe:[[5,9]], skip:[[1,3,'ad']], cuts:[[9,10]]},10)
+  assert.equal(action(list,1,false).automatic,false)
+  assert.equal(action(list,1,true).automatic,true)
+  assert.equal(action(list,3,true),undefined)
+  assert.equal(action(list,5,true).automatic,false)
+  assert.equal(action(list,9,true),undefined)
+})
+test('reject invalid and conflicting intervals', () => {
+  for (const skip of [[[-1,1]],[[1,11]],[[2,2]],[[1,3],[2,5]],[['2',3]]])
+    assert.throws(() => readRanges({skip},10))
+})

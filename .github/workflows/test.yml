@@ -1,0 +1,21 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm test
+      - name: Benchmark gate (no program audio lost)
+        run: |
+          python3 sponsor_eval/score.py --inputs | node sponsor_eval/detect.cjs > predictions.json
+          python3 sponsor_eval/score.py predictions.json | tee score.json
+          python3 -c "import json,sys; s=json.load(open('score.json')); sys.exit('Detector skipped program audio' if s['totals']['content_lost_s'] else 0)"

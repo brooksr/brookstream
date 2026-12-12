@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Brookstream</title>
+<style>
+body{margin:8vh auto;padding:0 6%;max-width:46rem;background:#102325;color:#f3f4e8;font:1rem/1.6 system-ui}
+h1{font:3rem Georgia;margin:0}video{width:100%;max-height:48vh;background:#071415;border-radius:16px}
+label,form{display:block;margin:1rem 0}input,button{max-width:100%;accent-color:#91dfca}
+button,input::file-selector-button{background:#a7ecd6;color:#132925;border:0;border-radius:20px;padding:.7rem 1rem;cursor:pointer}
+input[type=url]{width:65%;padding:.7rem;border:0;border-radius:6px}output{color:#a7ecd6}
+details{border-top:1px solid #41615c;padding:.8rem 0}summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+details button{margin:.5rem .4rem .1rem 0}.episode{display:block;text-align:left;width:100%;border-radius:8px;background:#1b3737;color:inherit;font-size:1rem;overflow-wrap:anywhere}
+button:hover{filter:brightness(1.13)}small{color:#bed3cd}h2{font:1.6rem Georgia;margin:1.5rem 0 .4rem}
+input{box-sizing:border-box}#playing{overflow-wrap:anywhere}#notice{display:block;margin:1rem 0}
+</style>
+<h1>Brookstream</h1>
+<p>Local playback · podcasts · optional sponsor skips</p>
+<label>Local media <input id="file" type="file" accept="audio/*,video/*"></label>
+<form id="direct"><input id="url" type="url" required placeholder="https://" aria-label="Media URL"> <button>Load link</button></form>
+<div id="playing"></div>
+<video controls playsinline preload="metadata"></video>
+<label>Skip file or timed transcript <input id="side" type="file" accept=".json" disabled></label>
+<label><input id="auto" type="checkbox"> Automatically skip confirmed breaks</label>
+<output aria-live="polite"></output> <button id="jump" hidden>Skip break</button>
+<h2>Podcasts</h2>
+<form id="subscribe"><input id="feed" type="url" required placeholder="Podcast RSS or Atom URL" aria-label="Feed URL"> <button>Subscribe</button></form>
+<label>Import feed <input id="xml" type="file" accept=".xml,.rss,.atom"></label>
+<small>Show links and playback positions stay in this browser. Subscribe or refresh to contact a publisher.</small>
+<output id="notice" aria-live="polite"></output>
+<section id="shelf"></section>
+<script src="detector.js"></script>
+<script src="ranges.js"></script>
+<script>
+const el = s => document.querySelector(s)
+const media = el('video'), side = el('#side'), statusLine = el('output'), jump = el('#jump')
+let ranges = [], generation = 0, local
+function clearBreaks(){
+  generation++
+  ranges = []
+  jump.hidden = true
+  el('#auto').checked = false
+  statusLine.textContent = ''
+}
+function loadMedia(src,episode=null){
+  rememberTime()
+  current=episode
+  el('#playing').textContent=episode?.title || (src instanceof File ? src.name : 'Direct stream')
+  clearBreaks()
+  side.disabled = true
+  side.value = ''
+  if (local) URL.revokeObjectURL(local)
+  local = src instanceof File ? URL.createObjectURL(src) : null
+  media.src = local || src
+}
+el('#file').onchange = e => { if(e.target.files[0]) loadMedia(e.target.files[0]) }
+el('#direct').onsubmit = e => {
+  e.preventDefault()
+  const url = new URL(el('#url').value)
+  if(webLink(url.href)) loadMedia(url.href)
+  else statusLine.textContent = 'Use an HTTP or HTTPS media link.'
+}
+media.onloadedmetadata = () => { side.disabled = !Number.isFinite(media.duration) }
+media.onerror = () => {clearBreaks(); side.disabled = true; statusLine.textContent = 'Unable to play this media.'}
+side.onchange = async () => {
+  clearBreaks()
+  const request = generation, file = side.files[0]
+  if (!file) return
+  try {
+    const text = await file.text()
+    if(request !== generation) return
+    const data=JSON.parse(text)
+    ranges = readRanges(Array.isArray(data?.lines) ? {maybe:suggest(data.lines,media.duration)} : data,media.duration)
+    statusLine.textContent = ranges.length + (data.lines ? ' suggestions · manual only' : ' breaks loaded.')
+    update()
+  } catch(e) { if(request === generation) statusLine.textContent = e.message }
+}
+function update(){
+  const step = action(ranges,media.currentTime,el('#auto').checked)
+  jump.hidden = !step
+  if(step && step.automatic && !media.paused && !media.seeking) media.currentTime = step.to
+}
+jump.onclick = () => {
+  const step = action(ranges,media.currentTime,false)
+  if(step) media.currentTime = step.to
+}
+media.ontimeupdate = media.onplay = el('#auto').onchange = update
+</script>
+
+<script src="library.js"></script>

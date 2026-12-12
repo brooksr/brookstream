@@ -1,0 +1,24 @@
+__pycache__/
+.DS_Store
+.venv/
+.env*
+node_modules/
+
+# Keep real listening data out of the repository.
+*.mp3
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.wav
+*.flac
+*.mp4
+*.m4v
+*.webm
+*.mkv
+*.vtt
+*.srt
+
+# Generated benchmark files.
+inputs.json
+predictions.json

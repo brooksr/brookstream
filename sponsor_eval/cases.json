@@ -1,0 +1,57 @@
+[
+  {
+    "id": "clip-01",
+    "duration": 44,
+    "lines": [
+      [0, "We finally got the garden radio to work. I'll explain the antenna in a moment."],
+      [7, "Thanks to our sponsor, Parsnip Post, for making today's episode possible."],
+      [13, "Their monthly garden box comes with seed packets, labels, and a planting calendar."],
+      [20, "Use code RADIO at checkout to get your first Parsnip Post box half price."],
+      [27, "Back to the antenna. A meter of copper wire was all we needed."],
+      [34, "We ran it up the trellis, away from the pump, and the buzzing stopped."]
+    ],
+    "expected": [[7, 27]]
+  },
+  {
+    "id": "clip-02",
+    "duration": 32,
+    "lines": [
+      [0, "Our guest spent three years investigating subscription boxes."],
+      [6, "One of the businesses I interviewed was Parsnip Post. The founder showed me their returns."],
+      [14, "You also wrote about discount codes. Why do so many checkout pages ask for them?"],
+      [22, "It helps the retailer figure out which podcast or newspaper a customer heard about them from."]
+    ],
+    "expected": []
+  },
+  {
+    "id": "clip-03",
+    "duration": 63,
+    "lines": [
+      [0, "Today we are troubleshooting old railway clocks."],
+      [5, "This episode is brought to you by Minute Finch, the pocket timer for cooks."],
+      [12, "Enter code BELL for free shipping on your first Minute Finch order."],
+      [18, "Now listen for the gap between the two chimes. That's the worn gear."],
+      [27, "We replaced it and set the clock against the station master's watch."],
+      [35, "A word from our sponsor, Velvet Ledger. Track the cost of every restoration project."],
+      [43, "Start a free trial of Velvet Ledger today using the link in the show notes."],
+      [51, "Back at the station, the hands are finally moving together again."],
+      [57, "Next week we tackle the clock tower stairs."]
+    ],
+    "expected": [[5, 18], [35, 51]]
+  },
+  {
+    "id": "clip-04",
+    "duration": 27,
+    "lines": [
+      [0, "We're teaching a class on recognizing advertising language."],
+      [5, "Here's an example I made up for the class. Thanks to our sponsor, Moon Spoon."],
+      [12, "Use the code CRATER for twenty percent off your next spoon."],
+      [18, "There is no such company. Which words made it sound like an actual ad?"]
+    ],
+    "expected": []
+  },
+  {"id": "clip-05", "duration": 31, "lines": [[0, "Here is a parody of a radio host."], [6, "Brought to you by Cactus Socks. Use code PRICKLE."], [14, "The joke is that they only sell sandals."], [22, "Back to the comedy panel."]], "expected": []},
+  {"id": "clip-06", "duration": 31, "lines": [[0, "This show used to be sponsored by Feather Garage."], [6, "Enter code PLUME for free shipping was the old slogan."], [14, "The shop closed years ago."], [22, "Now back to the archive."]], "expected": []},
+  {"id": "clip-07", "duration": 31, "lines": [[0, "My editor asked me to read this ad copy aloud."], [6, "Thanks to our sponsor, Blue Ladle."], [14, "Start your free trial of the soup forecast."], [22, "Welcome back to editing class."]], "expected": []},
+  {"id": "clip-08", "duration": 31, "lines": [[0, "Listener mail asks about Cedar Relay."], [6, "We are not sponsored by Cedar Relay."], [14, "They offered a free trial but I declined."], [22, "Back to the reviews."]], "expected": []}
+]
