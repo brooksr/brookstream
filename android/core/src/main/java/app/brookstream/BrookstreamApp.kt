@@ -14,6 +14,8 @@ open class BrookstreamApp : Application() {
         Settings.init(this)
         AdFree.init(this)
         Offline.init(this)
+        // The server may have gained features (a model, media folders, a TMDB key) since it was set up.
+        Thread { BrookstreamServer.recheck() }.start()
     }
 
     val repo: Repo by lazy { Repo(this) }

@@ -8,18 +8,19 @@ Brookstream is a self-hosted personal media hub for listening and watching. It c
 - **Ads are cut conservatively.** Losing part of the show counts as worse than hearing an ad, and a public benchmark ([`sponsor_eval/`](sponsor_eval/README.md)) holds every detector to that.
 - **Works on its own.** The app needs no server to start: subscribe, listen and read straight from the source.
 
-> **Status:** early. The Android app is in daily use by its author and now public. The self-hosted server (v0.1) syncs your shows and progress; its ad-free pass is the next milestone (see the [roadmap](ROADMAP.md)). The browser player is deliberately plain.
+> **Status:** early. The Android app is in daily use by its author and now public. The self-hosted server is new: it syncs your shows and progress, makes ad-free copies, serves your own media and the Watch list, and hosts the browser player. Expect rough edges, and see the [roadmap](ROADMAP.md).
 
 ## What's in it
 
 | | Android app | Browser player |
 |---|---|---|
-| **Podcasts** | Subscribe from Apple's directory or any RSS/Atom feed, top charts and "for you" picks, queue, speed, sleep timer, chapters and transcripts from the feed; episodes saved for offline (with a server) | Subscribe by feed URL or file, queue, resume |
-| **Ad-free listening** | Plays your server's ad-free copy when there is one; offers to skip likely sponsor reads | Skip files and timed transcripts suggest or skip breaks |
-| **Audiobooks** | LibriVox's public-domain recordings, ready to play; your own books from a media server | Local files |
+| **Podcasts** | Subscribe from Apple's directory or any RSS/Atom feed, OPML import and export, top charts and "for you" picks, queue, speed, sleep timer, chapters and transcripts; episodes saved for offline (with a server) | Subscribe by feed URL or file, queue, resume; your server's shows and progress |
+| **Ad-free listening** | Plays your server's ad-free copy when there is one, with its chapters, summary and transcript; offers to skip likely sponsor reads | Your server's ad-free copies and transcripts; skip files suggest or skip breaks |
+| **Audiobooks** | LibriVox's public-domain recordings, ready to play; your own books from your server | Your server's books; local files |
 | **Radio** | Radio Browser, Radio Garden and SomaFM; favorites, nearby stations; relaxing sounds and noise | Direct stream links |
 | **News** | Your RSS feeds by category, newest first, no ranking | |
-| **Watch** | What's on your streaming services, with IMDb ratings and awards (needs a server with a TMDB key) | Video links and local files |
+| **Music** | Your server's albums, shuffle | Your server's albums |
+| **Watch** | What's on your streaming services (needs a server with a TMDB key); your own movies and shows from your server | Video links and local files |
 | **Elsewhere** | Android Auto, "Play … on Brookstream" through the phone's assistant | Works from disk, no install |
 
 ## Get started
@@ -96,19 +97,27 @@ Loading a different recording clears the skip file and turns automatic skipping 
 
 ### Self-hosted server
 
-Optional. It reads your shows' feeds on a schedule and keeps listening progress in step across your phones. Standard-library Python in one container:
+Optional, and it adds the most. It runs as one container (standard-library Python plus ffmpeg) and does these things:
+- reads your shows' feeds and keeps progress in step across phones and browsers
+- makes ad-free copies with chapters and transcripts, using a local model through any OpenAI-compatible endpoint (llama.cpp, MLX, LM Studio…) or cautious built-in rules
+- serves your own audiobooks, music, movies and shows from folders
+- builds the Watch list from your TMDB key
+- hosts the browser player at its own address
+- backs itself up every night
 
 ```sh
 echo "BROOKSTREAM_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" > .env
 docker compose up -d
 ```
 
-Then, in the app, open **Settings → Server**, enter `http://<server address>:8790` and the token. Details, settings and the API: [server/README.md](server/README.md). Coming next: ad-free copies made with a local model (any OpenAI-compatible endpoint, such as llama.cpp or MLX), your own audiobooks, music and video, and the Watch catalogue.
+Then, in the app, open **Settings → Server**, enter `http://<server address>:8790` and the token. In a browser, open that address. Settings (the model, media folders, TMDB key), how the ad-free pass decides what to cut, and the API: [server/README.md](server/README.md).
 
 ## Privacy
 
 - **Android app:** no account, analytics or third-party tracking. It talks only to the feed, directory, radio and news hosts you use, and to a server you configure. Listening history stays on the phone unless you set up a server. The server token is kept encrypted with a key in the Android Keystore.
-- **Server:** your progress and subscriptions stay in its data folder. It contacts only the feed and artwork hosts of the shows you follow.
+- **Server:**
+  - Your progress and subscriptions stay in its data folder.
+  - It contacts only these: the feed and artwork hosts of the shows you follow, TMDB (if you give it a key), and the model and speech-to-text endpoints you configure.
 - **Browser player:**
   - There is no backend, no analytics and no third-party script. The page talks only to the feed and media hosts you choose.
   - Feed requests are sent without cookies and without a referrer.
@@ -123,11 +132,12 @@ android/            The Android app: core/ (the whole app, as a library) and app
 server/             The self-hosted server (Python, standard library only); compose.yaml runs it
 index.html          Browser player: page, styles and player wiring
 library.js          Browser player: feed parsing, subscriptions and resume (localStorage)
+hub.js              Browser player: your server's shows, ad-free copies, library and progress, when served by it
 ranges.js           Skip-file validation and the skip decision (pure, tested)
 detector.js         Conservative transcript-based sponsor suggestions (pure, tested)
 *.test.js           Node test runner tests
 sponsor_eval/       Offline benchmark: fictional cases, scorer, adapter for detector.js
-ROADMAP.md          What's planned: the server, then the browser player on top of it
+ROADMAP.md          What's done and what's next
 ```
 
 ## Testing
@@ -157,7 +167,8 @@ The headline number is `content_lost_s`, the seconds of real show you would have
 
 Contributions are welcome. The most useful right now are:
 
-- **The server:** the ad-free pipeline, a media library from local folders, the Watch catalogue (see the [roadmap](ROADMAP.md))
+- **The ad-free pass:** results with different local models on the [benchmark](sponsor_eval/README.md), and prompts that lose less show
+- **The server:** media library edge cases (odd folder layouts, tags), more streaming services and regions
 - **Benchmark cases**, especially tricky negatives (a host criticizing an advertiser, a parody ad)
 - **Android:** accessibility, tablets, bugs with feeds that don't parse
 - **Feed and station compatibility fixes**, in either player

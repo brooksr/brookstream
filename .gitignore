@@ -25,3 +25,4 @@ predictions.json
 
 # The server's data folder (compose.yaml).
 /data/
+/media/

@@ -123,6 +123,8 @@ class Watch(private val context: Context) {
     val saved: StateFlow<Set<String>> = _saved.asStateFlow()
     var services: List<Service> = emptyList(); private set
     var images = "https://image.tmdb.org/t/p/"; private set
+    /** The list's credit line, when it brings one (TMDB's terms ask for it). */
+    var attribution = ""; private set
     /** Unix seconds the list was built. */
     var updated = 0L; private set
     private var loaded = false
@@ -248,6 +250,7 @@ class Watch(private val context: Context) {
         val s = j.getJSONArray("services")
         services = (0 until s.length()).map { s.getJSONObject(it) }.map { Service(it.getString("key"), it.getString("label")) }
         images = j.optString("images", images)
+        attribution = j.optString("attribution")
         val a = j.getJSONArray("titles")
         _titles.value = (0 until a.length()).map { titleOf(a.getJSONObject(it)) }
         updated = at
@@ -287,6 +290,10 @@ private val APPS = mapOf(
     "paramount" to "com.cbs.app",
     "tubi" to "com.tubitv",
     "youtube" to "com.google.android.youtube",
+    "max" to "com.wbd.stream",
+    "apple" to "com.apple.atve.androidtv.appletv",
+    "peacock" to "com.peacocktv.peacockandroid",
+    "pluto" to "tv.pluto.android",
 )
 
 private fun searchUrl(service: String, t: Title): String {
@@ -298,6 +305,10 @@ private fun searchUrl(service: String, t: Title): String {
         "hulu" -> "https://www.hulu.com/search?q=$q"
         "paramount" -> "https://www.paramountplus.com/search/?q=$q"
         "tubi" -> "https://tubitv.com/search/$q"
+        "max" -> "https://play.max.com/search?q=$q"
+        "apple" -> "https://tv.apple.com/search?term=$q"
+        "peacock" -> "https://www.peacocktv.com/search?q=$q"
+        "pluto" -> "https://pluto.tv/search/details?query=$q"
         "youtube" -> "https://www.youtube.com/results?search_query=" + Uri.encode("${t.title} ${t.year} full movie")
         else -> "https://www.google.com/search?q=" + Uri.encode("watch ${t.title} ${t.year}")
     }
@@ -321,6 +332,10 @@ private fun brand(key: String): Pair<Color, Color> = when (key) {
     "paramount" -> Color(0xFF0064FF) to Color.White
     "tubi" -> Color(0xFF7408FF) to Color.White
     "youtube" -> Color(0xFFFF0000) to Color.White
+    "max" -> Color(0xFF002BE7) to Color.White
+    "apple" -> Color(0xFF1C1C1E) to Color.White
+    "peacock" -> Color(0xFF000000) to Color.White
+    "pluto" -> Color(0xFFFFF200) to Color.Black
     "stream" -> Color(0xFF2E7D32) to Color.White
     "download" -> Color(0xFF1565C0) to Color.White
     else -> Color.Gray to Color.White
@@ -396,6 +411,11 @@ fun WatchScreen(watch: Watch, query: String, list: androidx.compose.foundation.l
     val sourcesVersion = ws?.version?.collectAsStateWithLifecycle()?.value
     /** A service key, [SAVED], [LOCAL], [ELSEWHERE] (titles on none of your services), or null for everything on our services. */
     var service by rememberSaveable { mutableStateOf<String?>(null) }
+    // No Watch list (a server without a TMDB key) but your own movies and shows: show those.
+    var leftEmpty by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(titles.isEmpty(), refreshing, local?.isNotEmpty()) {
+        if (!leftEmpty && titles.isEmpty() && !refreshing && local?.isNotEmpty() == true && service == null) { service = LOCAL; leftEmpty = true }
+    }
     /** "movie", "tv" or null for both. */
     var kind by rememberSaveable { mutableStateOf<String?>(null) }
     /** Ticked genres, comma-separated; a title needs all of them (Horror + Comedy = horror comedies). */
@@ -524,7 +544,7 @@ fun WatchScreen(watch: Watch, query: String, list: androidx.compose.foundation.l
                 Text(when {
                     service == LOCAL -> if (local == null) "Loading…" else if (watch.localError != null) "" else
                         "Nothing on ${Addons.current.mediaServerName} yet."
-                    titles.isEmpty() -> if (refreshing) "Loading…" else "No list yet. Pull down to refresh at home."
+                    titles.isEmpty() -> if (refreshing) "Loading…" else "No list yet. Pull down to refresh."
                     service == SAVED && saved.isEmpty() -> "Nothing saved yet. Open a title and tap Save."
                     service == ELSEWHERE -> "Nothing yet: the server's Watch list needs a rebuild."
                     else -> "Nothing matches."
@@ -551,7 +571,7 @@ fun WatchScreen(watch: Watch, query: String, list: androidx.compose.foundation.l
             if (watch.updated > 0 && shown.isNotEmpty()) item {
                 Text(if (service == LOCAL) "${shown.size} on ${Addons.current.mediaServerName}" + Addons.current.watchHint("local") +
                     (watch.laptopFree?.let { " · ${gb(it)} free" } ?: "")
-                    else "${shown.size} titles · updated ${ago(watch.updated)} · from TMDB (JustWatch) and IMDb" +
+                    else "${shown.size} titles · updated ${ago(watch.updated)} · " + watch.attribution.ifEmpty { "from TMDB (JustWatch) and IMDb" } +
                     when (service) {
                         SAVED -> Addons.current.watchHint("saved")
                         ELSEWHERE -> Addons.current.watchHint("elsewhere")

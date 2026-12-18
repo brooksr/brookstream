@@ -1,0 +1,330 @@
+"""Ad-free pass, media library, Watch list, backups and the browser player. No network: fakes stand in."""
+import io
+import json
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+from brookstream_server import adfree, backup, catalog, media, rules, watch
+from brookstream_server.app import Server
+
+HAVE_FFMPEG = bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))
+
+
+def tone(path, secs):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=%d' % secs,
+                    '-c:a', 'libmp3lame', '-b:a', '32k', path], check=True)
+
+
+class RulesTest(unittest.TestCase):
+    def test_sponsor_read(self):
+        lines = [[0, 'Welcome to the show.'], [10, 'This episode is brought to you by Parsnip Post.'],
+                 [20, 'Use code RADIO at checkout.'], [40, 'Back to the antenna.'], [60, 'The end.']]
+        self.assertEqual(rules.suggest(lines, 90), [[10, 40]])
+
+    def test_editorial_is_left_alone(self):
+        lines = [[0, 'Here is an old commercial, a parody:'], [10, 'Brought to you by Gizmo.'],
+                 [20, 'Use code FAKE at checkout.'], [40, 'Back to the story.']]
+        self.assertEqual(rules.suggest(lines, 60), [])
+
+    def test_bad_timestamps(self):
+        with self.assertRaises(ValueError):
+            rules.suggest([[5, 'a'], [3, 'b']], 60)
+
+    def test_matches_the_benchmark_baseline(self):
+        """The same answers as detector.js on every benchmark clip."""
+        node = shutil.which('node')
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if not node:
+            self.skipTest('node not installed')
+        inputs = subprocess.run(['python3', os.path.join(root, 'sponsor_eval', 'score.py'), '--inputs'],
+                                capture_output=True, text=True, check=True).stdout
+        js = json.loads(subprocess.run([node, os.path.join(root, 'sponsor_eval', 'detect.cjs')], input=inputs,
+                                       capture_output=True, text=True, check=True).stdout)
+        for clip in json.loads(inputs):
+            self.assertEqual(rules.suggest(clip['lines'], clip['duration']), js[clip['id']], clip['id'])
+
+
+class PlanTest(unittest.TestCase):
+    def test_sure_ads_are_cut_unsure_offered(self):
+        cuts, maybe = adfree.plan([(100, 160, 'sponsor', 0.9), (300, 330, 'promo', 0.5)], 3600)
+        self.assertEqual(cuts, [(100, 160, 'sponsor')])
+        self.assertEqual(maybe, [(300, 330, 'promo')])
+
+    def test_too_short_or_long_are_dropped(self):
+        cuts, maybe = adfree.plan([(10, 12, 'ad', 1), (400, 1000, 'ad', 1)], 3600)
+        self.assertEqual((cuts, maybe), ([], []))
+
+    def test_close_ranges_join(self):
+        cuts, _ = adfree.plan([(100, 130, 'sponsor', 0.9), (132, 160, 'sponsor', 0.8)], 3600)
+        self.assertEqual(cuts, [(100, 160, 'sponsor')])
+
+    def test_cutting_too_much_cuts_nothing(self):
+        cuts, maybe = adfree.plan([(i * 200, i * 200 + 150, 'ad', 0.95) for i in range(6)], 1200)
+        self.assertEqual(cuts, [])
+        self.assertEqual(len(maybe), 6)
+
+    def test_times_in_the_copy(self):
+        cuts = [(100, 160, 'ad'), (300, 330, 'ad')]
+        self.assertEqual(adfree.to_clean(cuts, 50), 50)
+        self.assertEqual(adfree.to_clean(cuts, 130), 100)        # inside a cut: where it was
+        self.assertEqual(adfree.to_clean(cuts, 400), 310)
+
+    def test_reply_parsing(self):
+        reply = '<think>{"not": "this"}</think>Sure! ```json\n{"ads": [{"first": 1, "last": 2}], "summary": "x {y}"}\n```'
+        self.assertEqual(adfree.parse_reply(reply)['ads'], [{'first': 1, 'last': 2}])
+        with self.assertRaises(ValueError):
+            adfree.parse_reply('no json here')
+
+
+VTT = b"""WEBVTT
+
+00:00:00.000 --> 00:00:10.000
+Welcome to the Pear Trolley Hour.
+
+00:00:10.000 --> 00:00:20.000
+This episode is brought to you by Parsnip Post.
+
+00:00:20.000 --> 00:00:30.000
+Use code TROLLEY at checkout for free shipping.
+
+00:00:30.000 --> 00:00:40.000
+Back to the trolley. The brakes are next.
+
+00:00:40.000 --> 00:00:50.000
+That's all for today.
+"""
+
+
+class FakeServer:
+    """What AdFree needs of the server: its folders and the records."""
+    def __init__(self, folder):
+        from brookstream_server.store import Store
+        self.data = folder
+        self.public = os.path.join(folder, 'public')
+        self.store = Store(os.path.join(folder, 'records'))
+
+
+@unittest.skipUnless(HAVE_FFMPEG, 'ffmpeg not installed')
+class AdFreeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.audio = os.path.join(self.tmp, 'ep.mp3')
+        tone(self.audio, 60)
+        srv = FakeServer(os.path.join(self.tmp, 'data'))
+        shows = os.path.join(srv.public, 'podcasts', 'shows')
+        os.makedirs(shows)
+        self.ep = {'id': 'abc123def456', 't': 'Episode 2', 'd': 1_900_000_000, 's': 60, 'u': 'file://' + self.audio,
+                   'tr': 'https://example.com/2.vtt', 'tt': 'vtt'}
+        catalog.write_json(os.path.join(shows, 'show1.json'), {'id': 'show1', 'eps': [self.ep]})
+        self.srv = srv
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def fetch(self, url, timeout=30):
+        if url.endswith('.vtt'):
+            return VTT
+        raise OSError('offline')
+
+    def test_rules_cut_and_extras(self):
+        cfg = adfree.Config({})
+        a = adfree.AdFree(self.srv, cfg, self.fetch)
+        self.assertEqual(a.queue(now=1_900_000_100), ['abc123def456'])       # the newest episode, ahead of time
+        entry = a.process('abc123def456')
+        self.assertEqual(entry['cuts'], [[10, 30, 'sponsor']])
+        self.assertEqual(entry['f'], 1)
+        self.assertAlmostEqual(entry['d'], 40, delta=1.5)
+        self.assertEqual(entry['by'], 'rules')
+        extras = json.load(open(os.path.join(self.srv.public, 'podcasts', 'adfree', 'abc123def456.extras.json')))
+        self.assertEqual([l['t'] for l in extras['transcript']['lines']], [0, 10, 20])     # in the copy's time
+        self.assertEqual(a.queue(now=1_900_000_100), [])                    # done
+
+    def test_model_reply(self):
+        cfg = adfree.Config({'BROOKSTREAM_LLM_URL': 'http://model.invalid/v1'})
+        calls = []
+        def chat(c, system, user, timeout=900):
+            calls.append(user)
+            return json.dumps({'ads': [{'first': 1, 'last': 2, 'kind': 'sponsor', 'sure': 0.95}],
+                               'chapters': [{'line': 0, 'title': 'Hello'}, {'line': 3, 'title': 'Brakes'}],
+                               'summary': 'About trolleys.'})
+        old = adfree.chat
+        adfree.chat = chat
+        try:
+            entry = adfree.AdFree(self.srv, cfg, self.fetch).process('abc123def456')
+        finally:
+            adfree.chat = old
+        self.assertIn('[1] 0:10 This episode is brought to you by Parsnip Post.', calls[0])
+        self.assertEqual(entry['cuts'], [[10, 30, 'sponsor']])
+        extras = json.load(open(os.path.join(self.srv.public, 'podcasts', 'adfree', 'abc123def456.extras.json')))
+        self.assertEqual(extras['chapters'], [{'t': 0, 'n': 'Hello'}, {'t': 10, 'n': 'Brakes'}])
+        self.assertEqual(extras['summary'], 'About trolleys.')
+
+    def test_no_transcript_no_download(self):
+        self.ep.pop('tr')
+        catalog.write_json(os.path.join(self.srv.public, 'podcasts', 'shows', 'show1.json'), {'id': 'show1', 'eps': [self.ep]})
+        os.remove(self.audio)                     # would fail if it were downloaded
+        entry = adfree.AdFree(self.srv, adfree.Config({}), self.fetch).process('abc123def456')
+        self.assertEqual((entry['f'], entry['none']), (0, 'no transcript'))
+
+    def test_requests_and_playing_come_first(self):
+        a = adfree.AdFree(self.srv, adfree.Config({'BROOKSTREAM_ADFREE_AHEAD': '0'}), self.fetch)
+        self.assertEqual(a.queue(now=1_900_000_100), [])
+        self.srv.store.write('adfree-requests', {'requests': {'abc123def456': 1_900_000_000}}, '1')
+        self.assertEqual(a.queue(now=1_900_000_100), ['abc123def456'])
+
+
+class TmdbFake:
+    """Canned TMDB answers for a tiny catalogue."""
+    def __call__(self, url, headers):
+        path = url.split('/3', 1)[1].split('?')[0]
+        if path.startswith('/watch/providers/'):
+            return {'results': [{'provider_id': 8, 'provider_name': 'Netflix'},
+                                {'provider_id': 1, 'provider_name': 'Netflix Amazon Channel'},
+                                {'provider_id': 15, 'provider_name': 'Hulu'}]}
+        if path.startswith('/discover/'):
+            if 'with_watch_providers=8' in url and '/movie' in path:
+                return {'total_pages': 1, 'results': [{'id': 11}]}
+            if 'with_watch_providers' not in url and '/movie' in path:
+                return {'total_pages': 1, 'results': [{'id': 11}, {'id': 12}]}
+            return {'total_pages': 1, 'results': []}
+        if path == '/movie/11':
+            return {'title': 'Pear Trolley: The Movie', 'release_date': '2024-05-01', 'genres': [{'name': 'Comedy'}],
+                    'external_ids': {'imdb_id': 'tt9999991'}, 'popularity': 50, 'vote_average': 7.2, 'runtime': 95,
+                    'poster_path': '/p.jpg', 'credits': {'cast': [{'name': 'A. Actor'}], 'crew': [{'job': 'Director', 'name': 'D. Rector'}]},
+                    'videos': {'results': [{'site': 'YouTube', 'type': 'Trailer', 'key': 'yt1', 'official': True}]},
+                    'watch/providers': {'results': {'US': {'flatrate': [{'provider_id': 8, 'provider_name': 'Netflix'}]}}},
+                    'release_dates': {'results': [{'iso_3166_1': 'US', 'release_dates': [{'certification': 'PG'}]}]}}
+        if path == '/movie/12':
+            return {'title': 'Elsewhere', 'release_date': '2020-01-01', 'popularity': 10,
+                    'watch/providers': {'results': {'US': {'flatrate': [{'provider_id': 99, 'provider_name': 'Other+'}], 'rent': [{}]}}}}
+        if path == '/search/multi':
+            return {'results': [{'media_type': 'movie', 'id': 11}, {'media_type': 'person', 'id': 5}]}
+        raise urllib.error.HTTPError(url, 404, 'nope', {}, io.BytesIO())
+
+
+class WatchTest(unittest.TestCase):
+    def test_build_and_search(self):
+        with tempfile.TemporaryDirectory() as data:
+            c = watch.Catalogue(data, {'BROOKSTREAM_TMDB_KEY': 'k', 'BROOKSTREAM_WATCH_SERVICES': 'netflix,hulu'}, TmdbFake())
+            self.assertEqual(c.build(), 2)
+            out = json.load(open(os.path.join(data, 'public', 'watch', 'watch.json')))
+            self.assertEqual([s['key'] for s in out['services']], ['netflix', 'hulu'])
+            movie, other = out['titles']
+            self.assertEqual((movie['id'], movie['services'], movie['rated'], movie['trailer'], movie['by']),
+                             ('m11', ['netflix'], 'PG', 'yt1', ['D. Rector']))
+            self.assertEqual((other['services'], other['elsewhere']), ([], ['Other+', 'Rent or buy']))
+            self.assertIn('TMDB', out['attribution'])
+            self.assertEqual([t['id'] for t in c.search('pear')], ['m11'])
+
+
+@unittest.skipUnless(HAVE_FFMPEG, 'ffmpeg not installed')
+class MediaTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        j = lambda *p: os.path.join(self.tmp, *p)
+        for d in ('books/Jane Author - A Long Walk', 'music/The Pears/First Album', 'movies/Trolley Days (2019) [tt1234567]',
+                  'shows/Garden Hour/Season 1', 'data'):
+            os.makedirs(j(d))
+        tone(j('books/Jane Author - A Long Walk/01.mp3'), 2)
+        tone(j('books/Jane Author - A Long Walk/02.mp3'), 3)
+        tone(j('music/The Pears/First Album/02 Second.mp3'), 1)
+        tone(j('music/The Pears/First Album/01 First.mp3'), 1)
+        open(j('music/The Pears/First Album/cover.jpg'), 'wb').write(b'\xff\xd8 jpeg')
+        tone(j('movies/Trolley Days (2019) [tt1234567]/movie.mp4'), 1)
+        tone(j('shows/Garden Hour/Season 1/Garden.Hour.S01E02.Weeds.mkv'), 1)
+        tone(j('shows/Garden Hour/Season 1/Garden.Hour.S01E01.Seeds.mkv'), 1)
+        self.env = {'BROOKSTREAM_' + k.upper(): j(k) for k in ('books', 'music', 'movies', 'shows')}
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_library(self):
+        lib = media.Library(os.path.join(self.tmp, 'data'), self.env)
+        self.assertEqual(lib.scan(), {'books': 1, 'albums': 1, 'video': 2})
+        book = lib.books_json('http://h/media')['books'][0]
+        self.assertEqual((book['title'], book['author'], book['secs'], len(book['parts'])), ('A Long Walk', 'Jane Author', 5, 2))
+        self.assertTrue(book['parts'][0]['url'].startswith('http://h/media/file/p'))
+        album = lib.albums_json('http://h/media', 'second')['albums'][0]
+        self.assertEqual((album['name'], album['artist'], album['art'][:17]), ('First Album', 'The Pears', 'http://h/media/ar'))
+        tracks = lib.album_json('http://h/media', album['id'])['tracks']
+        self.assertEqual([t['name'] for t in tracks], ['01 First', '02 Second'])
+        items = {i['type']: i for i in lib.video_json('http://h/media')['items']}
+        self.assertEqual((items['movie']['name'], items['movie']['year'], items['movie']['imdb']), ('Trolley Days', 2019, 'tt1234567'))
+        eps = lib.episodes_json('http://h/media', items['show']['id'])['episodes']
+        self.assertEqual([(e['season'], e['episode'], e['name']) for e in eps], [(1, 1, 'Seeds'), (1, 2, 'Weeds')])
+        self.assertEqual(lib.albums_json('x', 'nothing-like-this'), {'albums': []})
+
+
+class BackupTest(unittest.TestCase):
+    def test_round_trip_and_safety(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            os.makedirs(os.path.join(a, 'records'))
+            open(os.path.join(a, 'records', 'progress.json'), 'w').write('{"data": {}}')
+            open(os.path.join(a, 'shows.json'), 'w').write('{"shows": []}')
+            open(os.path.join(a, 'secret.txt'), 'w').write('no')
+            archive = os.path.join(b, 'x.tar.gz')
+            open(archive, 'wb').write(backup.make(a))
+            with tarfile.open(archive) as t:
+                self.assertEqual(sorted(t.getnames()), ['records/progress.json', 'shows.json'])
+            # A hostile archive: only the expected kinds of files come back.
+            evil = os.path.join(b, 'evil.tar.gz')
+            with tarfile.open(evil, 'w:gz') as t:
+                for name in ('../outside.json', 'records/ok.json', 'bin/run.sh'):
+                    info = tarfile.TarInfo(name)
+                    info.size = 2
+                    t.addfile(info, io.BytesIO(b'{}'))
+            target = os.path.join(b, 'restore')
+            self.assertEqual(backup.restore(target, evil), 1)
+            self.assertTrue(os.path.exists(os.path.join(target, 'records', 'ok.json')))
+            self.assertFalse(os.path.exists(os.path.join(b, 'outside.json')))
+            # Nightly copies: the newest are kept.
+            path = backup.nightly(a, keep=1)
+            self.assertTrue(os.path.exists(path))
+
+
+class HttpFeaturesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        web = os.path.join(self.tmp.name, 'web')
+        os.makedirs(web)
+        open(os.path.join(web, 'index.html'), 'w').write('<!doctype html><title>Brookstream</title>')
+        self.server = Server(os.path.join(self.tmp.name, 'data'), token='secret', env={'BROOKSTREAM_ADFREE': 'off'}, web=web)
+        self.httpd = self.server.serve('127.0.0.1', 0)
+        self.base = 'http://127.0.0.1:%d' % self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmp.cleanup()
+
+    def get(self, path, token=None):
+        req = urllib.request.Request(self.base + path, headers={'Authorization': 'Bearer ' + token} if token else {})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def test_web_backup_and_features(self):
+        self.assertEqual(self.get('/')[1][:15], b'<!doctype html>')
+        self.assertEqual(self.get('/server.py')[0], 404)              # only the player's own files
+        features = json.loads(self.get('/api/ping')[1])['features']
+        self.assertIn('web', features)
+        self.assertNotIn('adfree', features)
+        self.assertEqual(self.get('/api/backup')[0], 401)
+        status, body = self.get('/api/backup', 'secret')
+        self.assertEqual(status, 200)
+        self.assertEqual(body[:2], b'\x1f\x8b')
+        self.assertEqual(self.get('/media/books.json')[0], 404)        # no folders set
+
+
+if __name__ == '__main__':
+    unittest.main()

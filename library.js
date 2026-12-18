@@ -39,7 +39,8 @@ try {
 } catch {message.textContent='Storage unavailable. Changes may last only for this tab.'}
 
 function saveLibrary(){
-  try {localStorage.setItem(storageKey,JSON.stringify(shows))}
+  // Shows from a Brookstream server (hub.js) are the server's to keep.
+  try {localStorage.setItem(storageKey,JSON.stringify(shows.filter(s=>!s.server)))}
   catch {message.textContent='Storage full or unavailable. Changes last only for this tab.'}
 }
 function rememberTime(){
@@ -129,7 +130,7 @@ function draw(){
     heading.textContent=show.title+' · '+show.episodes.length
     box.append(heading)
     if(show.url) box.append(button('Refresh',()=>subscribe(show.url,show)))
-    box.append(button('Remove',()=>{
+    if(!show.server) box.append(button('Remove',()=>{
       if(show.episodes.includes(current)) current=null
       for(let i=queue.length-1;i>=0;i--)if(show.episodes.includes(queue[i]))queue.splice(i,1)
       drawQueue()

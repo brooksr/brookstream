@@ -20,7 +20,7 @@ open class Addons {
     open val serverSetup: Boolean get() = true
 
     /** Your media server's addresses (see [MediaServer]), the preferred first: audiobooks, music and video you own. */
-    open val mediaServerUrls: List<String> get() = emptyList()
+    open val mediaServerUrls: List<String> get() = listOfNotNull(BrookstreamServer.fromSettings()?.mediaUrl)
 
     /** What to call the media server in the app ("your server", "the laptop"). */
     open val mediaServerName: String get() = "your server"

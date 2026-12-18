@@ -16,17 +16,24 @@ Brookstream is becoming a self-hosted personal media hub: podcasts without ads, 
 One container that does the heavy work ahead of time, so the phone doesn't:
 
 - [x] v0.1: feed refresh and the published show list (`podcasts/…`), shared records (`progress`, `skips`, `subscriptions`…), the phone's subscriptions as the server's show list, token auth, byte-range files, Docker Compose
-- [ ] Ad-free copies: transcription (faster-whisper or MLX Whisper), ad detection by a local model through any OpenAI-compatible endpoint (llama.cpp's `llama-server`, MLX) with an optional hosted fallback, and cutting. Gated by the [`sponsor_eval`](sponsor_eval/README.md) rule: no program audio lost.
-- [ ] Chapters, summaries and searchable transcripts from the same pass
-- [ ] Your own audiobooks, music and video from local folders (the media server API)
-- [ ] The Watch catalogue from TMDB with your own API key (attribution shown)
-- [ ] Backups of the server's state
+- [x] Ad-free copies:
+  - transcripts from the publisher or any OpenAI-compatible speech-to-text server
+  - ads found by any OpenAI-compatible model (or the conservative rules)
+  - cut with ffmpeg, with safety limits: unsure ads only offered, never more than a third of an episode cut
+- [x] Chapters, summaries and searchable transcripts from the same pass
+- [x] Your own audiobooks, music, movies and shows from local folders (the media server API), matched to the Watch list by IMDb id or TMDB lookup
+- [x] The Watch list from TMDB with your own API key, for the services and region you choose (attribution shown)
+- [x] Backups of the server's state: nightly, download, restore
+- [ ] Ad detection measured per model on the [`sponsor_eval`](sponsor_eval/README.md) benchmark, with a recommended default
+- [ ] Learning from your skips (the `skips` record) and audio fingerprints of ads already found
 
 Processed episodes stay on your server: Brookstream never redistributes modified audio.
 
-## 3. The browser player (`web/`)
+## 3. The browser player
 
-- [ ] Today's single-page player, served by the server and using the same APIs, so a laptop or TV browser gets the full library
+- [x] Served by the server at its own address: its shows, ad-free copies with their transcripts, your books and music, and progress kept in step with the phone
+- [ ] Watch and your video library in the browser
+- [ ] Subscribing from the browser (today the phone's list is the server's)
 
 ## Later
 

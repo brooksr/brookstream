@@ -3,8 +3,11 @@
   GET  /api/ping                 {"name": "brookstream", "version", "features": [...]} (no token needed)
   GET  /api/records/<key>        {"data": {...}, "summary", "at"}, or 404 when there's none yet
   PUT  /api/records/<key>        body {"data": {...}, "summary": "..."}
-  POST /api/refresh              re-read the feeds now
-  GET  /files/<path>             what the server publishes (podcasts/…), with byte ranges
+  POST /api/refresh              re-read the feeds (and rescan the media folders) now
+  GET  /api/backup               the server's state as .tar.gz (see backup.py)
+  GET  /files/<path>             what the server publishes (podcasts/…, watch/…), with byte ranges
+  GET  /media/…                  your own books, music and video (media.py), when folders are set
+  GET  /                         the browser player
 
 With a token set, /api/ (except ping) needs "Authorization: Bearer <token>". Files are public to whoever can
 reach the server: keep it on your home network or behind a VPN.
@@ -19,14 +22,17 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, catalog
+from . import __version__, adfree, backup, catalog, media, watch
 from .store import Store
 
 MAX_BODY = 8 * 1024 * 1024
 
 
 class Server:
-    def __init__(self, data, token='', refresh_minutes=30, fetcher=catalog.fetch):
+    WEB_FILES = ('index.html', 'library.js', 'ranges.js', 'detector.js', 'hub.js')
+
+    def __init__(self, data, token='', refresh_minutes=30, fetcher=catalog.fetch, env=None, web=None):
+        env = os.environ if env is None else env
         self.data = os.path.abspath(data)
         self.public = os.path.join(self.data, 'public')
         self.store = Store(os.path.join(self.data, 'records'))
@@ -36,6 +42,24 @@ class Server:
         self.wake = threading.Event()
         self.last_build = 0
         os.makedirs(self.public, exist_ok=True)
+        self.adfree = adfree.AdFree(self, adfree.Config(env), fetcher)
+        self.watch = watch.Catalogue(self.data, env)
+        self.media = media.Library(self.data, env, self.watch.tmdb)
+        self.backup_keep = int(env.get('BROOKSTREAM_BACKUP_KEEP', backup.KEEP_DEFAULT))
+        here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        self.web = web or env.get('BROOKSTREAM_WEB') or (here if os.path.isfile(os.path.join(here, 'index.html')) else '')
+
+    def features(self):
+        out = ['records', 'podcasts', 'subscriptions', 'backup']
+        if self.adfree.cfg.enabled:
+            out.append('adfree')
+        if self.watch.enabled:
+            out.append('watch')
+        if self.media.enabled:
+            out.append('media')
+        if self.web:
+            out.append('web')
+        return out
 
     # ---------- the show list ----------
 
@@ -57,12 +81,37 @@ class Server:
         self.last_build = int(time.time())
         return n
 
+    def start(self):
+        """The background work: feeds, the ad-free pass, the Watch list, media scans, backups."""
+        threading.Thread(target=self.loop, daemon=True, name='feeds').start()
+        threading.Thread(target=self.adfree.loop, daemon=True, name='adfree').start()
+        threading.Thread(target=self.slow_loop, daemon=True, name='slow').start()
+
+    def slow_loop(self):
+        """Hourly: back up once a day, rebuild the Watch list weekly."""
+        while True:
+            try:
+                backup.nightly(self.data, self.backup_keep)
+            except Exception as e:     # noqa: BLE001
+                print('backup failed:', e, flush=True)
+            if self.watch.enabled and self.watch.due():
+                try:
+                    print('watch list: %d titles' % self.watch.build(), flush=True)
+                except Exception as e:     # noqa: BLE001
+                    print('watch list failed:', e, flush=True)
+            time.sleep(3600)
+
     def loop(self):
         while True:
             try:
                 self.refresh()
             except Exception as e:     # noqa: BLE001 - try again next time
                 print('refresh failed:', e, flush=True)
+            if self.media.enabled:
+                try:
+                    print('media:', self.media.scan(), flush=True)
+                except Exception as e:     # noqa: BLE001
+                    print('media scan failed:', e, flush=True)
             self.wake.wait(self.refresh_minutes * 60)
             self.wake.clear()
             time.sleep(2)              # a burst of subscription writes is one refresh
@@ -95,6 +144,11 @@ class Server:
                 got = self.headers.get('Authorization', '')
                 return hmac.compare_digest(got.encode(), ('Bearer ' + server.token).encode())
 
+            def base(self):
+                host = self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or '127.0.0.1'
+                proto = self.headers.get('X-Forwarded-Proto') or 'http'
+                return '%s://%s' % (proto, host)
+
             def do_OPTIONS(self):
                 self.send_response(204)
                 self.send_header('Access-Control-Allow-Origin', '*')
@@ -106,10 +160,16 @@ class Server:
                 path = urllib.parse.urlsplit(self.path).path
                 if path == '/api/ping':
                     return self.send_json(200, {'name': 'brookstream', 'version': __version__,
-                                                'features': ['records', 'podcasts', 'subscriptions'],
-                                                'updated': server.last_build})
+                                                'features': server.features(), 'updated': server.last_build})
                 if path.startswith('/files/'):
-                    return self.file(urllib.parse.unquote(path[len('/files/'):]))
+                    rel = posixpath.normpath('/' + urllib.parse.unquote(path[len('/files/'):])).lstrip('/')
+                    return self.file(os.path.join(server.public, rel), server.public)
+                if path.startswith('/media/'):
+                    return self.media(path[len('/media/'):], urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query))
+                if path == '/' or path.lstrip('/') in Server.WEB_FILES:
+                    if not server.web:
+                        return self.send_json(404, {'error': 'no browser player here'})
+                    return self.file(os.path.join(server.web, path.lstrip('/') or 'index.html'), server.web, cache='no-cache')
                 if not path.startswith('/api/'):
                     return self.send_json(404, {'error': 'not found'})
                 if not self.authorized():
@@ -119,6 +179,16 @@ class Server:
                 if path == '/api/refresh' and self.command == 'POST':
                     server.wake.set()
                     return self.send_json(202, {'ok': True})
+                if path == '/api/backup' and self.command in ('GET', 'HEAD'):
+                    body = backup.make(server.data)
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/gzip')
+                    self.send_header('Content-Disposition', 'attachment; filename="%s"' % time.strftime('brookstream-%Y%m%d.tar.gz'))
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    if self.command != 'HEAD':
+                        self.wfile.write(body)
+                    return
                 return self.send_json(404, {'error': 'not found'})
 
             def record(self, key):
@@ -141,10 +211,41 @@ class Server:
                     return self.send_json(400, {'error': str(e)})
                 return self.send_json(405, {'error': 'method not allowed'})
 
-            def file(self, rel):
-                rel = posixpath.normpath('/' + rel).lstrip('/')
-                full = os.path.join(server.public, rel)
-                if not rel or not os.path.realpath(full).startswith(os.path.realpath(server.public) + os.sep) or not os.path.isfile(full):
+            def media(self, rest, query):
+                lib = server.media
+                base = self.base() + '/media'
+                q = query.get('q', [''])[0]
+                if rest == 'watch/search':
+                    if not server.watch.enabled:
+                        return self.send_json(404, {'error': 'Set BROOKSTREAM_TMDB_KEY on the server to search TMDB.'})
+                    if len(q.strip()) < 2:
+                        return self.send_json(200, {'titles': []})
+                    return self.send_json(200, {'titles': server.watch.search(q.strip())})
+                if not lib.enabled:
+                    return self.send_json(404, {'error': 'No media folders are set on the server.'})
+                if rest.startswith('file/') or rest.startswith('art/'):
+                    full = lib.file(rest[5:]) if rest.startswith('file/') else lib.art(rest[4:])
+                    if not full:
+                        return self.send_json(404, {'error': 'not found'})
+                    return self.file(full, None, cache='max-age=86400')
+                answers = {
+                    'books.json': lambda: lib.books_json(base),
+                    'music/albums': lambda: lib.albums_json(base, q),
+                    'music/shuffle': lambda: lib.shuffle_json(base, int((query.get('n') or ['100'])[0] or 100)),
+                    'video/library': lambda: lib.video_json(base),
+                }
+                if rest in answers:
+                    return self.send_json(200, answers[rest]())
+                for prefix, fn in (('music/album/', lib.album_json), ('video/library/', lib.episodes_json)):
+                    if rest.startswith(prefix):
+                        got = fn(base, rest[len(prefix):])
+                        return self.send_json(200, got) if got is not None else self.send_json(404, {'error': 'not found'})
+                return self.send_json(404, {'error': 'not found'})
+
+            def file(self, full, root, cache='no-cache'):
+                """Sends a file, with byte ranges. [root]: it must be inside this folder (None: already checked)."""
+                inside = root is None or os.path.realpath(full).startswith(os.path.realpath(root) + os.sep)
+                if not inside or not os.path.isfile(full):
                     return self.send_json(404, {'error': 'not found'})
                 size = os.path.getsize(full)
                 start, end = 0, size - 1
@@ -175,7 +276,7 @@ class Server:
                 self.send_header('Access-Control-Allow-Origin', '*')
                 if partial:
                     self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
-                self.send_header('Cache-Control', 'no-cache')
+                self.send_header('Cache-Control', cache)
                 self.end_headers()
                 if self.command == 'HEAD':
                     return

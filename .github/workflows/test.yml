@@ -45,10 +45,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: cd server && python -B -m unittest discover -s tests -t .
-      - run: docker build -t brookstream-server server
-      - name: Container answers
+      - run: docker build -t brookstream-server -f server/Dockerfile .
+      - name: Container answers and serves the player
         run: |
           docker run -d --name bs -p 8790:8790 -e BROOKSTREAM_TOKEN=ci brookstream-server
-          for i in $(seq 20); do curl -fs http://127.0.0.1:8790/api/ping && exit 0; sleep 1; done
-          docker logs bs; exit 1
+          for i in $(seq 20); do curl -fs http://127.0.0.1:8790/api/ping && break; sleep 1; done
+          curl -fs http://127.0.0.1:8790/api/ping | grep -q '"adfree"' || { docker logs bs; exit 1; }
+          curl -fs http://127.0.0.1:8790/ | grep -q '<title>Brookstream</title>' || { docker logs bs; exit 1; }

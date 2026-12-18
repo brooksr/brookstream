@@ -2,7 +2,7 @@
 
 An all-in-one listening app: podcasts with ad-free copies and sponsor skips, LibriVox audiobooks, live radio (Radio Browser, Radio Garden, SomaFM), relaxing sounds, RSS news without an algorithm, and a Watch list of what's on your streaming services (TMDB). It also works with Android Auto and the phone's assistant ("play … on Brookstream").
 
-> **Status:** early. The app works on its own: subscriptions, feeds and progress stay on the phone. Connect the optional [Brookstream server](../server/README.md) in Settings → Server to share shows and progress across devices; ad-free copies, your own media and the Watch catalogue come next ([roadmap](../ROADMAP.md)).
+> **Status:** early. The app works on its own: subscriptions, feeds and progress stay on the phone. Connect the optional [Brookstream server](../server/README.md) in Settings → Server to share shows and progress across devices. Depending on how it's set up, it also brings ad-free copies, your own books, music and video, and the Watch list. The app asks the server what it offers (its `/api/ping` features) and shows only those parts.
 
 ## Build
 
@@ -29,7 +29,7 @@ app/    The public app (app.brookstream): core with no add-ons.
 | Hook | What it adds |
 |---|---|
 | `server: HomeServer?` | Shared show list, listening progress, skip log, ad-free copies, casting to a TV. Default: the Brookstream server set in Settings (`BrookstreamServer`) |
-| `mediaServerUrls` | Your own audiobooks, music and video (see the media server API below) |
+| `mediaServerUrls` | Your own audiobooks, music and video (see the media server API below). Default: the Brookstream server's `/media`, when it has media folders |
 | `home: Place?` | Where "Nearby" radio is |
 | `canFind` / `Finder` | A sheet for adding media to your server |
 | `watchSources` | Extra information and actions on Watch titles |
@@ -73,8 +73,17 @@ Point your manifest's `android:name` at it. Changes to `core` go upstream as pul
 | record `cast` | What a TV should play next |
 | record `subscriptions` | `{"shows": [{id, title, author, feed, art, category}]}`: the shows added on the phone, for servers that follow them (`takesSubscriptions`) |
 
-**Media server** (HTTP, JSON): `/books.json`, `/music/albums?q=`, `/music/album/<id>`, `/music/shuffle?n=`, `/video/library`, `/video/library/<id>`, `/watch/search?q=`.
+**Media server** (HTTP, JSON). Links (`url`, `art`) are full URLs.
+
+| Path | Answer |
+|---|---|
+| `/books.json` | `{"books": [{id, title, author, folder, art, secs, parts: [{title, secs, url}]}]}` |
+| `/music/albums?q=` | `{"albums": [{id, name, artist, year, art}]}` |
+| `/music/album/<id>`, `/music/shuffle?n=` | `{"tracks": [{id, name, artist, album, albumId, art, secs, url}]}` |
+| `/video/library` | `{"items": [{id, type: "movie" or "show", name, year, imdb, overview, art, added, secs, url}]}` |
+| `/video/library/<id>` | `{"episodes": [{id, season, episode, name, secs, url}]}` |
+| `/watch/search?q=` | `{"titles": [...]}`, each as in `watch.json` |
 
 ## Privacy
 
-There's no account, analytics or third-party tracking. The app talks to the feed, radio, news and media hosts you use, and to the servers you configure. Listening history stays on the phone unless you configure a home server.
+There's no account, analytics or third-party tracking. The app talks to the feed, radio, news and media hosts you use, and to the servers you configure. Listening history stays on the phone unless you configure a server.

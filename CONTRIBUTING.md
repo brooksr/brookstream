@@ -40,7 +40,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ### Server
 
-Python 3.9+, standard library only (keep it that way: the container installs nothing).
+Python 3.9+, standard library only (keep it that way: the container adds only ffmpeg). Each feature is a module: `catalog.py` (feeds), `adfree.py`, `media.py`, `watch.py`, `backup.py`, wired together in `app.py`. Anything that needs an outside service (a model, TMDB) must be optional and off without its setting.
 
 ```sh
 cd server
@@ -48,7 +48,7 @@ python3 -B -m unittest discover -s tests -t .
 BROOKSTREAM_TOKEN=dev python3 -m brookstream_server --data /tmp/bs-data     # then point the app at it
 ```
 
-Tests must not use the network: pass a fake fetcher, as `tests/test_server.py` does.
+Tests must not use the network: pass a fake fetcher, opener or model, as `tests/test_server.py` and `tests/test_features.py` do. Changes to what the ad-free pass cuts need a test showing they're safe, like `PlanTest`.
 
 ## Adding a benchmark case
 

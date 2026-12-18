@@ -60,6 +60,7 @@ object Settings {
     private val autoRefreshP = Pref("autoRefresh", true)
     private val serverUrlP = Pref("serverUrl", "")
     private val serverTokenP = Pref("serverToken", "")      // sealed (Secrets)
+    private val serverFeaturesP = Pref("serverFeatures", "")
 
     /** "system", "light" or "dark". */
     var theme: String get() = themeP.state.value; set(v) = themeP.set(v)
@@ -79,6 +80,8 @@ object Settings {
 
     /** A Brookstream server's address, like http://192.0.2.10:8790; "" for none. */
     var serverUrl: String get() = serverUrlP.state.value; set(v) = serverUrlP.set(v.trim())
+    /** What the server said it does, comma-separated (BrookstreamServer.ping). */
+    var serverFeatures: String get() = serverFeaturesP.state.value; set(v) = serverFeaturesP.set(v)
     @Volatile private var tokenPlain: String? = null
     /** Its token, kept encrypted on the phone. */
     var serverToken: String
@@ -88,7 +91,7 @@ object Settings {
     fun init(ctx: Context) {
         if (prefs != null) return
         val p = ctx.getSharedPreferences("player", 0).also { prefs = it }
-        listOf(themeP, dynamicColorP, startTabP, skipBackP, skipForwardP, offlineCountP, adFreeP, autoSkipP, autoRefreshP, serverUrlP, serverTokenP).forEach { it.load(p) }
+        listOf(themeP, dynamicColorP, startTabP, skipBackP, skipForwardP, offlineCountP, adFreeP, autoSkipP, autoRefreshP, serverUrlP, serverTokenP, serverFeaturesP).forEach { it.load(p) }
     }
 
     /** The tab to open on: the start tab, or the last one used. */
@@ -236,19 +239,22 @@ private fun ServerSection(repo: Repo) {
             if (u.isNotEmpty() && !u.startsWith("http://") && !u.startsWith("https://")) { ok = false; note = "The address starts with http:// or https://."; return@TextButton }
             checking = true
             scope.launch {
-                val result = if (u.isEmpty()) Result.success("") else
+                val r: Result<Pair<String, Set<String>>> = if (u.isEmpty()) Result.success("" to emptySet()) else
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { BrookstreamServer(u, token.trim()).ping() } }
                 checking = false
-                result.fold({ version ->
-                    Settings.serverUrl = u; Settings.serverToken = token
+                r.fold({ (version, features) ->
+                    Settings.serverUrl = u; Settings.serverToken = token; Settings.serverFeatures = features.sorted().joinToString(",")
                     ok = true
-                    note = if (u.isEmpty()) "No server: shows and progress stay on this phone." else "Connected (server $version). Your shows are sent to it."
+                    val extras = listOfNotNull("ad-free copies".takeIf { "adfree" in features }, "your media".takeIf { "media" in features },
+                        "the Watch list".takeIf { "watch" in features })
+                    note = if (u.isEmpty()) "No server: shows and progress stay on this phone." else "Connected (server $version). Your shows are sent to it." +
+                        (if (extras.isEmpty()) "" else " It also has " + extras.joinToString(", ") + ".")
                     if (u.isNotEmpty()) { repo.pushSubscriptions(); repo.refresh(everything = false) }
                 }, { e -> ok = false; note = "Couldn't connect: ${e.message ?: e.javaClass.simpleName}" })
             }
         }) { Text(if (checking) "Checking…" else "Save and check") }
         if (Settings.serverUrl.isNotEmpty()) TextButton(onClick = {
-            url = ""; token = ""; Settings.serverUrl = ""; Settings.serverToken = ""; ok = true; note = "No server: shows and progress stay on this phone."
+            url = ""; token = ""; Settings.serverUrl = ""; Settings.serverToken = ""; Settings.serverFeatures = ""; ok = true; note = "No server: shows and progress stay on this phone."
         }) { Text("Disconnect") }
     }
     if (note.isNotEmpty()) Text(note, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
