@@ -129,12 +129,11 @@ object Noise {
     }
 }
 
-// ---------- Internet Archive (free audio, with torrents) ----------
+// ---------- Internet Archive (free audio) ----------
 
-/** An audio item on the Internet Archive; every item there has a .torrent of its files. */
+/** An audio item on the Internet Archive. */
 data class ArchiveItem(val id: String, val title: String, val by: String, val downloads: Int) {
     val page get() = "https://archive.org/details/$id"
-    val torrent get() = "https://archive.org/download/$id/${id}_archive.torrent"
 }
 
 object Archive {
@@ -290,7 +289,7 @@ private fun FindList(ctx: Context, query: String, set: (String) -> Unit, focus: 
             trailingIcon = if (query.isEmpty()) null else ({ IconButton(onClick = { set("") }) { Icon(Icons.Filled.Close, "Clear") } }),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
-            item { RelaxHint("Searches free audio on the Internet Archive. Torrent opens the .torrent in your torrent app.") }
+            item { RelaxHint("Searches free audio on the Internet Archive." + Addons.current.archiveHint) }
             if (failed) item { RelaxHint("Couldn't reach the Internet Archive. Try again in a moment.") }
             if (!loading && !failed && q.length >= 2 && found?.isEmpty() == true) item { RelaxHint("Nothing found for “$q”.") }
             items(found.orEmpty(), key = { it.id }) { item ->
@@ -300,7 +299,7 @@ private fun FindList(ctx: Context, query: String, set: (String) -> Unit, focus: 
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { open(item.page) }) { Text("Open") }
-                        TextButton(onClick = { open(item.torrent) }) { Text("Torrent") }
+                        Addons.current.ArchiveActions(item)
                     }
                 }
             }

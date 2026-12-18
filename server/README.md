@@ -46,6 +46,7 @@ Put these in `.env` beside `compose.yaml`, or in the environment.
 | `BROOKSTREAM_ADFREE` | `on` | `off` to turn the pass off |
 | `BROOKSTREAM_LLM_URL` | none | An OpenAI-compatible endpoint, for example `http://host.docker.internal:8080/v1` (llama.cpp's `llama-server`, `mlx_lm.server`, LM Studio, vLLM, or a hosted service) |
 | `BROOKSTREAM_LLM_MODEL`, `BROOKSTREAM_LLM_KEY` | none | Its model name and key, if it needs them |
+| `BROOKSTREAM_LLM_MAX_TOKENS` | `12000` | The reply's limit (models that think first need room) |
 | `BROOKSTREAM_WHISPER_URL` | none | An OpenAI-compatible speech-to-text endpoint (`/audio/transcriptions`), such as whisper.cpp's server or speaches. It's for shows that don't publish transcripts. |
 | `BROOKSTREAM_WHISPER_MODEL`, `BROOKSTREAM_WHISPER_KEY` | `whisper-1` | |
 | `BROOKSTREAM_ADFREE_AHEAD` | `1` | The newest episodes per show to process before anyone plays them (`0`: only what's played or queued) |

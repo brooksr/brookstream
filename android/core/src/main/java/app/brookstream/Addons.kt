@@ -41,6 +41,13 @@ open class Addons {
     @Composable
     open fun Finder(kind: FindKind, repo: Repo, onDismiss: () -> Unit, started: () -> Unit, playAudio: (List<MediaItem>) -> Unit) {}
 
+    /** More buttons beside "Open" on an Internet Archive result in Relax → Find. */
+    @Composable
+    open fun ArchiveActions(item: ArchiveItem) {}
+
+    /** Appended to the Relax → Find hint, to explain [ArchiveActions]. */
+    open val archiveHint: String get() = ""
+
     /** More about Watch titles, from your own service; null for none. */
     open val watchSources: WatchSources? get() = null
 

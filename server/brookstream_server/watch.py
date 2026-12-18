@@ -15,6 +15,7 @@ import concurrent.futures
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -93,15 +94,16 @@ class Tmdb:
         else:
             raise last
         if cache_days:
-            with open(f + '.part', 'w', encoding='utf-8') as fh:
+            tmp = '%s.%d.part' % (f, threading.get_ident())     # the same request can run on two threads
+            with open(tmp, 'w', encoding='utf-8') as fh:
                 json.dump(data, fh)
-            os.replace(f + '.part', f)
+            os.replace(tmp, f)
         return data
 
     def prune(self):
         for n in os.listdir(self.cache):
             f = os.path.join(self.cache, n)
-            if time.time() - os.path.getmtime(f) > CACHE_DAYS * 86400:
+            if n.endswith('.part') or time.time() - os.path.getmtime(f) > CACHE_DAYS * 86400:
                 os.remove(f)
 
     def lookup(self, kind, name, year=0):
@@ -235,6 +237,7 @@ class Catalogue:
             base = dict(watch_region=self.region, include_adult='false', sort_by='popularity.desc', **{'vote_count.gte': 300})
             for p in range(1, ELSEWHERE_PAGES + 1):
                 listed += [r['id'] for r in (self.tmdb.get('/discover/' + kind, page=p, **base) or {}).get('results', []) if r['id'] not in listed]
+            listed = list(dict.fromkeys(listed))
             with concurrent.futures.ThreadPoolExecutor(6) as pool:
                 titles += [t for t in pool.map(lambda i: self.title(kind, i), listed) if t]
         titles.sort(key=lambda x: -x['popularity'])

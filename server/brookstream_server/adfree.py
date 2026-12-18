@@ -53,6 +53,8 @@ class Config:
         self.llm_url = env.get('BROOKSTREAM_LLM_URL', '').rstrip('/')
         self.llm_model = env.get('BROOKSTREAM_LLM_MODEL', '')
         self.llm_key = env.get('BROOKSTREAM_LLM_KEY', '')
+        # Room for models that think before answering.
+        self.llm_max_tokens = int(env.get('BROOKSTREAM_LLM_MAX_TOKENS', '12000'))
         self.whisper_url = env.get('BROOKSTREAM_WHISPER_URL', '').rstrip('/')
         self.whisper_model = env.get('BROOKSTREAM_WHISPER_MODEL', 'whisper-1')
         self.whisper_key = env.get('BROOKSTREAM_WHISPER_KEY', '')
@@ -157,9 +159,9 @@ Reply with JSON only, in exactly this shape:
 {"ads": [{"first": 12, "last": 19, "kind": "sponsor", "sure": 0.9}], "chapters": [{"line": 0, "title": "..."}], "summary": "..."}'''
 
 
-def chat(cfg, system, user, timeout=900):
+def chat(cfg, system, user, timeout=1800):
     body = {'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
-            'temperature': 0.1, 'max_tokens': 4000}
+            'temperature': 0.1, 'max_tokens': cfg.llm_max_tokens}
     if cfg.llm_model:
         body['model'] = cfg.llm_model
     headers = {'Content-Type': 'application/json'}
