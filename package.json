@@ -1,7 +1,7 @@
 {
   "name": "brookstream",
   "private": true,
-  "description": "Local podcast and media player with optional, reviewable sponsor skips",
+  "description": "Self-hosted personal media hub: podcasts without ads, audiobooks, radio, news and a watch list (Android app and browser player)",
   "license": "MIT",
   "scripts": {
     "test": "node --test ranges.test.js detector.test.js && python3 -B -m unittest discover -s sponsor_eval",

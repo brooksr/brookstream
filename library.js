@@ -20,9 +20,10 @@ function parseFeed(text, base) {
     if (!enc) continue
     const url = webLink(enc.getAttribute('url') || enc.getAttribute('href'), base)
     if (!url || links.has(url)) continue
-    episodes.push({title:title(row) || 'Untitled episode',url})
+    const date = Array.from(row.children).find(c=>['pubDate','published','updated'].includes(c.localName))
+    episodes.push({title:title(row) || 'Untitled episode',url,published:Date.parse(date?.textContent)||0})
     links.add(url)
-    if (episodes.length === 100) break
+    if (episodes.length === 300) break
   }
   if (!episodes.length) throw Error('No playable HTTP media enclosures found.')
   return {title:title(root) || 'Untitled show', episodes}
@@ -61,7 +62,66 @@ function button(label, click){
   b.onclick=click
   return b
 }
+const queue=[]
+function playEntry(ep){
+  const src=ep.file || webLink(ep.url)
+  if(!src)return
+  const index=queue.indexOf(ep)
+  if(index!==-1){queue.splice(index,1);drawQueue()}
+  loadMedia(src,ep.file?null:ep)
+  media.play().catch(()=>{message.textContent='Press play or check the media link.'})
+}
+function drawQueue(){
+  el('#upnext').hidden=queue.length===0
+  el('#queue').replaceChildren()
+  queue.forEach((ep,i)=>{
+    const row=document.createElement('li')
+    row.className='line'
+    row.append(button(ep.title,()=>playEntry(ep)),
+               button('Remove',()=>{queue.splice(i,1);drawQueue()}))
+    el('#queue').append(row)
+  })
+}
+function enqueue(ep){
+  if(!queue.includes(ep))queue.push(ep)
+  drawQueue()
+}
+media.addEventListener('ended',()=>{
+  if(queue.length)playEntry(queue[0])
+})
+let pageSize=24
+function playButton(ep,showTitle=''){
+  const b=button(ep.title,()=>playEntry(ep))
+  b.className='episode'
+  if(showTitle){
+    const note=document.createElement('small')
+    note.textContent=[showTitle,ep.published?new Date(ep.published).toLocaleDateString():'',
+      ep.at?'Resume '+Math.floor(ep.at/60)+'m':''].filter(Boolean).join(' · ')
+    b.prepend(note)
+  }
+  const row=document.createElement('div')
+  row.className='line'
+  const add=button('+',()=>enqueue(ep))
+  add.setAttribute('aria-label','Queue '+ep.title)
+  row.append(b,add)
+  return row
+}
+function latest(){
+  const list=el('#latest')
+  el('#browse').hidden=!shows.length
+  list.replaceChildren()
+  const filter=el('#search').value.trim().toLowerCase()
+  const rows=shows.flatMap(show=>show.episodes.map((ep,i)=>({show,ep,i})))
+    .filter(({show,ep})=>webLink(ep.url) && (show.title+' '+ep.title).toLowerCase().includes(filter))
+    .sort((a,b)=>(b.ep.published||0)-(a.ep.published||0)||a.i-b.i)
+  for(const {show,ep} of rows.slice(0,pageSize)) list.append(playButton(ep,show.title))
+  if(!rows.length)list.textContent='No matching episodes.'
+  el('#more').hidden=rows.length<=pageSize
+}
+el('#search').oninput=()=>{pageSize=24;latest()}
+el('#more').onclick=()=>{pageSize+=24;latest()}
 function draw(){
+  latest()
   shelf.replaceChildren()
   for(const show of shows){
     const box=document.createElement('details')
@@ -71,20 +131,23 @@ function draw(){
     if(show.url) box.append(button('Refresh',()=>subscribe(show.url,show)))
     box.append(button('Remove',()=>{
       if(show.episodes.includes(current)) current=null
+      for(let i=queue.length-1;i>=0;i--)if(show.episodes.includes(queue[i]))queue.splice(i,1)
+      drawQueue()
       shows=shows.filter(item=>item!==show)
       saveLibrary()
       draw()
     }))
-    for(const ep of show.episodes){
-      const url=webLink(ep.url)
-      if(!url) continue
-      const play=button(ep.title,()=>{
-        loadMedia(url,ep)
-        media.play().catch(()=>{message.textContent='Press play or check the media link.'})
-      })
-      play.className='episode'
-      box.append(play)
+    let shown=0
+    const more=button('More from this show',append)
+    function append(){
+      more.remove()
+      for(const ep of show.episodes.slice(shown,shown+30)){
+        if(webLink(ep.url)) box.append(playButton(ep))
+      }
+      shown+=30
+      if(shown<show.episodes.length)box.append(more)
     }
+    append()
     shelf.append(box)
   }
 }

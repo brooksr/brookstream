@@ -1,38 +1,76 @@
 # Brookstream
 
-A local podcast and media player that runs as a single web page. It can **suggest or skip sponsor breaks** when you give it a skip file or a timed transcript. Nothing is skipped automatically unless you turn that on for the recording you're playing.
+**Your media. Your server. Your rules.**
 
-- No account, server, build step or dependencies: open `index.html` and play.
-- Subscriptions, episode lists and playback positions stay in your browser.
-- Skips are conservative by design. Losing part of the show is treated as worse than hearing an ad.
-- Includes a small offline benchmark ([`sponsor_eval/`](sponsor_eval/README.md)) for scoring any ad detector, whether rules, a local model or a hosted one, by how much real program audio it would cut.
+Brookstream is a self-hosted personal media hub for listening and watching. It covers podcasts without the ads, public-domain audiobooks, live radio, RSS news without an algorithm, and a watch list of what's on your streaming services. It comes as an Android app and a browser player. A server you run at home can do the heavy work ahead of time (ad removal, transcripts, chapters), so your phone doesn't, with local AI models and no need for a paid cloud service.
 
-> **Status:** early and experimental. The interface is deliberately plain. The benchmark has only eight fictional clips: it's useful for regressions, not for claiming accuracy.
+- **No account, no tracking, no recommendation algorithm.** Your subscriptions, history and progress stay on your devices, or on your own server if you run one.
+- **Ads are cut conservatively.** Losing part of the show counts as worse than hearing an ad, and a public benchmark ([`sponsor_eval/`](sponsor_eval/README.md)) holds every detector to that.
+- **Works on its own.** The app needs no server to start: subscribe, listen and read straight from the source.
 
-## Quick start
+> **Status:** early. The Android app is in daily use by its author and now public. The self-hosted server is the next milestone (see the [roadmap](ROADMAP.md)). The browser player is deliberately plain.
+
+## What's in it
+
+| | Android app | Browser player |
+|---|---|---|
+| **Podcasts** | Subscribe from Apple's directory or any RSS/Atom feed, top charts and "for you" picks, queue, speed, sleep timer, chapters and transcripts from the feed; episodes saved for offline (with a server) | Subscribe by feed URL or file, queue, resume |
+| **Ad-free listening** | Plays your server's ad-free copy when there is one; offers to skip likely sponsor reads | Skip files and timed transcripts suggest or skip breaks |
+| **Audiobooks** | LibriVox's public-domain recordings, ready to play; your own books from a media server | Local files |
+| **Radio** | Radio Browser, Radio Garden and SomaFM; favorites, nearby stations; relaxing sounds and noise | Direct stream links |
+| **News** | Your RSS feeds by category, newest first, no ranking | |
+| **Watch** | What's on your streaming services, with IMDb ratings and awards (needs a server with a TMDB key) | Video links and local files |
+| **Elsewhere** | Android Auto, "Play … on Brookstream" through the phone's assistant | Works from disk, no install |
+
+## Get started
+
+### Android
+
+Build it with JDK 17+ and the Android SDK:
 
 ```sh
-git clone <repo-url> brookstream
+git clone https://github.com/brooksr/brookstream.git
+cd brookstream/android
+./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+CI also attaches a debug APK to every run (**Actions** → latest run → **brookstream-debug-apk**). There's no store listing yet.
+
+Using it:
+1. **Shows**: tap **Find** to search for podcasts, or open **Shows → Top charts / For you**. Episodes from everything you follow appear under **Episodes**.
+2. **Books**: browse the LibriVox shelves and press play. Parts play in order and the place is kept.
+3. **Music**: radio by genre, nearby, SomaFM or **Find** (any station Radio Browser or Radio Garden knows), plus **Relax**.
+4. **News**: starter feeds by category; add any site or topic with **Find**.
+5. **Settings** (the logo, top left): theme, start tab, skip lengths, and when to check for new episodes.
+
+How the app is built, and how to add your own integrations without forking it: [android/README.md](android/README.md).
+
+### Browser player
+
+```sh
+git clone https://github.com/brooksr/brookstream.git
 cd brookstream
 python3 -m http.server 8765 --bind 127.0.0.1    # or: npm run serve
 ```
 
 Open <http://127.0.0.1:8765>. You can also open `index.html` directly from disk. A fixed local origin like the one above keeps your library in one place, because browsers store data per origin.
 
-## What it does
-
 | Feature | How |
 |---|---|
-| Play a local file | **Local media** → choose an audio or video file. It never leaves your machine. |
+| Play a local file | **Local media** → choose one or more audio or video files. Additional files join the queue. Files stay on your machine. |
 | Play a direct link | Paste an `http(s)` media URL → **Load link**. |
 | Subscribe to a podcast | Paste an RSS or Atom feed URL → **Subscribe**. **Refresh** re-reads it on demand. |
 | Import a feed file | If a publisher blocks browser requests (CORS), download the XML and use **Import feed**. Enclosure links in the file must be absolute. Re-import the same filename to update the show. |
+| Browse | Search **Latest episodes** by show or episode title. Load more results or open a show for its archive. |
+| Queue | Press **+** beside an episode to add it to **Up next**. The queue lasts for this tab and advances when playback ends. |
+| Search a transcript | Load a timed transcript and choose a matching passage to jump there. This turns off automatic skipping for review. |
 | Resume | Positions are saved on pause, every ~10 s of playback and when the page closes. Resume is keyed by media URL. |
-| Skip breaks | Load a skip file or timed transcript for the recording that's playing ([format below](#skip-files)). |
+| Skip breaks | Load a skip file or timed transcript for the recording that's playing ([format below](#skip-files)). Preview a break or undo a skip while listening. |
 
-Limits: feeds up to 5 MB, the first 100 episodes listed in each feed, and `http`/`https` links only (links that embed a username or password are rejected). Seeking and resume depend on the media server supporting range requests.
+Limits: feeds up to 5 MB, the first 300 playable episodes listed in each feed, and `http`/`https` links only (links that embed a username or password are rejected). Seeking and resume depend on the media server supporting range requests.
 
-## Skip files
+### Skip files
 
 After a recording starts, choose a JSON file under **Skip file or timed transcript**. Times are seconds from the start of *this exact edit*. A file made for a different version of an episode (dynamically inserted ads, a re-upload) will be wrong, so check the first break before trusting it.
 
@@ -56,36 +94,42 @@ Each line is `[start_seconds, text]`, and timestamps must increase. A suggestion
 
 Loading a different recording clears the skip file and turns automatic skipping off again.
 
+### Self-hosted server
+
+Coming next: one Docker Compose service that refreshes feeds, keeps progress in sync across your devices, makes ad-free copies with a local model (any OpenAI-compatible endpoint, such as llama.cpp or MLX), and serves your own audiobooks, music and video. The API the app already speaks is documented in [android/README.md](android/README.md#server-apis-for-implementers). See the [roadmap](ROADMAP.md).
+
 ## Privacy
 
-- There is no backend, no analytics and no third-party script. The page talks only to the feed and media hosts you choose.
-- Feed requests are sent without cookies and without a referrer.
-- Your library (show titles, feed and episode URLs, positions) is stored in this browser's `localStorage` under `brookstream.library.v1`. Private or tokenized feed URLs are stored there too, so avoid adding them on shared devices. **Remove** clears a show and its positions.
-- Local files are played through a temporary object URL and never uploaded.
+- **Android app:** no account, analytics or third-party tracking. It talks only to the feed, directory, radio and news hosts you use, and to a server you configure. Listening history stays on the phone unless you set up a home server.
+- **Browser player:**
+  - There is no backend, no analytics and no third-party script. The page talks only to the feed and media hosts you choose.
+  - Feed requests are sent without cookies and without a referrer.
+  - Your library (show titles, feed and episode URLs, positions) is stored in this browser's `localStorage` under `brookstream.library.v1`. Private or tokenized feed URLs are stored there too, so avoid adding them on shared devices. **Remove** clears a show and its positions.
+  - Local files are played through a temporary object URL and never uploaded.
+- **Ad-free copies** are made for you on your own server and never redistributed.
 
 ## Project layout
 
 ```
-index.html          Page, styles and player wiring
-library.js          Feed parsing, subscriptions and resume (localStorage)
+android/            The Android app: core/ (the whole app, as a library) and app/ (the public build)
+index.html          Browser player: page, styles and player wiring
+library.js          Browser player: feed parsing, subscriptions and resume (localStorage)
 ranges.js           Skip-file validation and the skip decision (pure, tested)
 detector.js         Conservative transcript-based sponsor suggestions (pure, tested)
 *.test.js           Node test runner tests
 sponsor_eval/       Offline benchmark: fictional cases, scorer, adapter for detector.js
+ROADMAP.md          What's planned: the server, then the browser player on top of it
 ```
-
-`ranges.js` and `detector.js` have no browser dependencies, so you can reuse them in other players or in Node.
 
 ## Testing
 
-Requires Node.js 18+ and Python 3.9+, with no packages to install.
-
 ```sh
-npm test         # unit tests for ranges, detector and the scorer
-npm run bench    # score detector.js against the sponsor_eval cases
+npm test                                   # Node 18+ and Python 3.9+, nothing to install
+npm run bench                              # score detector.js on the sponsor_eval cases
+cd android && ./gradlew :core:testDebugUnitTest :app:assembleDebug
 ```
 
-CI runs both on every push and pull request. It fails if the built-in detector would skip any program audio.
+CI runs all of these on every push and pull request. It fails if the built-in detector would skip any program audio.
 
 ## Bring your own detector
 
@@ -101,7 +145,16 @@ The headline number is `content_lost_s`, the seconds of real show you would have
 
 ## Contributing
 
-Contributions are welcome, especially new benchmark cases and feed compatibility fixes. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. In short: use fictional data only, keep the page dependency-free, and never make skipping more aggressive without a test case showing it's safe.
+Contributions are welcome. The most useful right now are:
+
+- **The server:** feed refresh, sync, the ad-free pipeline (see the [roadmap](ROADMAP.md))
+- **Benchmark cases**, especially tricky negatives (a host criticizing an advertiser, a parody ad)
+- **Android:** OPML import/export, in-app server setup, accessibility, bugs with feeds that don't parse
+- **Feed and station compatibility fixes**, in either player
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. In short: use fictional data only, keep anything specific to one household out of the shared code (Android has `Addons` hooks for that), and never make skipping more aggressive without a test case showing it's safe. Brookstream plays media from legitimate sources: features that find or download copyrighted media from unauthorized sources won't be accepted.
+
+Found a bug or have an idea? Open an issue with a minimal fictional example (a tiny feed, a three-line transcript).
 
 ## License
 

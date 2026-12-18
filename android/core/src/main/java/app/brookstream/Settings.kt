@@ -1,0 +1,200 @@
+package app.brookstream
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Brookstream's own settings, kept on the phone (the "player" preferences, beside the speed).
+ * Compose state, so the theme and the player's buttons follow a change at once; the service
+ * reads the playback ones as it goes.
+ */
+object Settings {
+    private var prefs: SharedPreferences? = null
+
+    /** A setting kept in the preferences under [key], as Compose state. */
+    private class Pref<T>(private val key: String, private val default: T) {
+        val state = mutableStateOf(default)
+        @Suppress("UNCHECKED_CAST")
+        fun load(p: SharedPreferences) {
+            state.value = when (default) {
+                is Boolean -> p.getBoolean(key, default)
+                is Int -> p.getInt(key, default)
+                is String -> p.getString(key, default) ?: default
+                else -> default
+            } as T
+        }
+        fun set(v: T) {
+            state.value = v
+            prefs?.edit {
+                when (v) { is Boolean -> putBoolean(key, v); is Int -> putInt(key, v); is String -> putString(key, v) }
+            }
+        }
+    }
+    private val themeP = Pref("theme", "system")
+    private val dynamicColorP = Pref("dynamicColor", true)
+    private val startTabP = Pref("startTab", 0)
+    private val skipBackP = Pref("skipBack", 10)
+    private val skipForwardP = Pref("skipForward", 30)
+    private val offlineCountP = Pref("offlineCount", 6)
+    private val adFreeP = Pref("adFree", true)
+    private val autoSkipP = Pref("autoSkipSponsors", true)
+    private val autoRefreshP = Pref("autoRefresh", true)
+
+    /** "system", "light" or "dark". */
+    var theme: String get() = themeP.state.value; set(v) = themeP.set(v)
+    /** The wallpaper's colours (Material You) rather than the standard ones. */
+    var dynamicColor: Boolean get() = dynamicColorP.state.value; set(v) = dynamicColorP.set(v)
+    /** The tab Brookstream opens on: 1 Shows, 4 Books, 5 Radio, 2 News, 6 Watch; 0 the last one used. */
+    var startTab: Int get() = startTabP.state.value; set(v) = startTabP.set(v)
+    var skipBackSec: Int get() = skipBackP.state.value; set(v) = skipBackP.set(v)
+    var skipForwardSec: Int get() = skipForwardP.state.value; set(v) = skipForwardP.set(v)
+    /** Play the server's ad-free copy of an episode when there is one. */
+    var offlineCount: Int get() = offlineCountP.state.value; set(v) = offlineCountP.set(v)
+    var adFree: Boolean get() = adFreeP.state.value; set(v) = adFreeP.set(v)
+    /** Jump over the sponsor reads the second pass found, without asking. */
+    var autoSkipSponsors: Boolean get() = autoSkipP.state.value; set(v) = autoSkipP.set(v)
+    /** Check for new episodes every 15 minutes while the app is showing. */
+    var autoRefresh: Boolean get() = autoRefreshP.state.value; set(v) = autoRefreshP.set(v)
+
+    fun init(ctx: Context) {
+        if (prefs != null) return
+        val p = ctx.getSharedPreferences("player", 0).also { prefs = it }
+        listOf(themeP, dynamicColorP, startTabP, skipBackP, skipForwardP, offlineCountP, adFreeP, autoSkipP, autoRefreshP).forEach { it.load(p) }
+    }
+
+    /** The tab to open on: the start tab, or the last one used. */
+    fun firstTab(): Int = startTab.takeIf { it != 0 } ?: (prefs?.getInt("lastTab", 1) ?: 1)
+    fun rememberTab(t: Int) { prefs?.edit { putInt("lastTab", t) } }
+
+}
+
+// ---------- the page ----------
+
+private val START_TABS = listOf(0 to "Last used", 1 to "Shows", 4 to "Books", 5 to "Music", 2 to "News", 6 to "Watch")
+private val SPEED_CHOICES = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(repo: Repo, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("player", 0) }
+    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1f)) }
+    val refreshing by repo.refreshing.collectAsState()
+    val updated by repo.updated.collectAsState()
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Settings") }, navigationIcon = {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close settings") }
+        })
+    }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            Section("Brookstream")
+            Label("Theme")
+            Choices(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), Settings.theme, { Settings.theme = it })
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) Toggle("Wallpaper colours", "Material You colours from your wallpaper", Settings.dynamicColor, { Settings.dynamicColor = it })
+            Label("Open on")
+            Choices(START_TABS.filter { it.first != 6 || Addons.current.server != null }, Settings.startTab, { Settings.startTab = it })
+
+            Section("Playback")
+            Label("Speed for new episodes")
+            Choices(SPEED_CHOICES.map { it to (if (it == 1f) "1×" else "${it}×") }, speed) { speed = it; prefs.edit { putFloat("speed", it) } }
+            Label("Skip back")
+            Choices(listOf(5, 10, 30).map { it to "$it s" }, Settings.skipBackSec, { Settings.skipBackSec = it })
+            Label("Skip forward")
+            Choices(listOf(5, 10, 30).map { it to "$it s" }, Settings.skipForwardSec, { Settings.skipForwardSec = it })
+            Toggle("Ad-free copies", "Play the server's copy with the ads cut, when there is one (at home)", Settings.adFree, { Settings.adFree = it })
+            Toggle("Skip sponsor reads", "Jump over the host's ad reads the server found, without asking", Settings.autoSkipSponsors, { Settings.autoSkipSponsors = it })
+
+            if (Addons.current.server != null) {
+                Section("On this phone")
+                val saved by Offline.saved.collectAsState()
+                val saving by Offline.status.collectAsState()
+                Label("${saved.size} episodes · ${saved.values.sumOf { it.length() } / 1048576} of 600 MiB")
+                Choices(listOf(0 to "Off", 3 to "3", 6 to "6", 10 to "10"), Settings.offlineCount) {
+                    Settings.offlineCount = it
+                    Offline.request(ctx)
+                }
+                Text("On unmetered networks, save home copies from Up next, unfinished episodes and recent shows. Completed and older copies rotate out. Off clears the cache on the next check.",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { Offline.request(ctx) }, enabled = saving.isEmpty() || !saving.startsWith("Saving")) {
+                    Text(saving.ifEmpty { "Check downloads" })
+                }
+            }
+            Section("Updates")
+            Toggle("Check for new episodes", "Every 15 minutes while Brookstream is open", Settings.autoRefresh, { Settings.autoRefresh = it })
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Episode lists", style = MaterialTheme.typography.bodyLarge)
+                    Text(if (updated > 0) "Checked " + android.text.format.DateUtils.getRelativeTimeSpanString(updated * 1000) else "Not checked yet",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FilledTonalButton(onClick = { scope.launch { repo.refresh(everything = true) } }, enabled = !refreshing) {
+                    Text(if (refreshing) "Refreshing…" else "Refresh now")
+                }
+            }
+
+            Addons.current.SettingsSections(repo)
+
+            Section("About")
+            Text("Brookstream ${BuildConfig.VERSION_NAME}" + Addons.current.buildNote,
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+fun hour(h: Int) = when {
+    h == 0 -> "12 AM"; h < 12 -> "$h AM"; h == 12 -> "12 PM"; else -> "${h - 12} PM"
+}
+
+@Composable
+fun Section(title: String) {
+    HorizontalDivider(Modifier.padding(top = 12.dp))
+    Text(title, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+fun Label(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 10.dp), style = MaterialTheme.typography.bodyLarge)
+}
+
+@Composable
+fun <T> Choices(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (v, label) -> FilterChip(selected == v, { onSelect(v) }, { Text(label) }) }
+    }
+}
+
+@Composable
+fun Toggle(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked, null)
+    }
+}

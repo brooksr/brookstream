@@ -19,3 +19,21 @@ jobs:
           python3 sponsor_eval/score.py --inputs | node sponsor_eval/detect.cjs > predictions.json
           python3 sponsor_eval/score.py predictions.json | tee score.json
           python3 -c "import json,sys; s=json.load(open('score.json')); sys.exit('Detector skipped program audio' if s['totals']['content_lost_s'] else 0)"
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: ./gradlew --no-daemon :core:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brookstream-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

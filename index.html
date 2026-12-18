@@ -1,4 +1,5 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
@@ -13,31 +14,94 @@ details{border-top:1px solid #41615c;padding:.8rem 0}summary{cursor:pointer;font
 details button{margin:.5rem .4rem .1rem 0}.episode{display:block;text-align:left;width:100%;border-radius:8px;background:#1b3737;color:inherit;font-size:1rem;overflow-wrap:anywhere}
 button:hover{filter:brightness(1.13)}small{color:#bed3cd}h2{font:1.6rem Georgia;margin:1.5rem 0 .4rem}
 input{box-sizing:border-box}#playing{overflow-wrap:anywhere}#notice{display:block;margin:1rem 0}
+#browse{margin:1rem 0 2rem}input[type=search]{width:100%;padding:.85rem 1rem;border-radius:10px;border:none;font-size:1rem}
+#latest{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.6rem;margin:1rem 0}
+#latest button{margin:0;padding:1rem;line-height:1.4}#latest small{display:block;margin-bottom:.3rem;color:#a7ecd6}
+.line{display:flex;gap:.5rem;align-items:center}.line>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.line button{margin:0}#queue li{margin:.5rem 0}#queue button,.line button+button,#review button,#matches button{background:#284946;color:#d8fff5}
+#review button,#matches button{display:block;text-align:left;width:100%;margin:.3rem 0;border-radius:8px}
+#review,#matches,#queue{max-height:15rem;overflow:auto}
+button:focus-visible,summary:focus-visible{outline:3px solid #ffe6a8}
+video{display:block;margin-top:.5rem}video[data-audio]{height:4rem}
 </style>
 <h1>Brookstream</h1>
-<p>Local playback · podcasts · optional sponsor skips</p>
-<label>Local media <input id="file" type="file" accept="audio/*,video/*"></label>
-<form id="direct"><input id="url" type="url" required placeholder="https://" aria-label="Media URL"> <button>Load link</button></form>
+<p>Podcasts, live radio and video with sponsor controls</p>
+<label>Local media <input id="file" type="file" accept="audio/*,video/*" multiple></label>
+<form id="direct"><input id="url" type="url" required placeholder="Audio, radio or video URL" aria-label="Media URL"> <button>Load link</button></form>
 <div id="playing"></div>
 <video controls playsinline preload="metadata"></video>
+<section id="upnext" hidden><h2>Up next</h2><ol id="queue"></ol></section>
+<h2>Sponsor controls</h2>
+<small>Choose a file for this exact recording. You can preview each break or undo a skip.</small>
 <label>Skip file or timed transcript <input id="side" type="file" accept=".json" disabled></label>
 <label><input id="auto" type="checkbox"> Automatically skip confirmed breaks</label>
 <output aria-live="polite"></output> <button id="jump" hidden>Skip break</button>
+<button id="undo" hidden>Undo skip</button>
+<div id="review"></div>
+<section id="transcript" hidden><h2>Transcript</h2>
+<input type="search" id="find" placeholder="Find a passage" aria-label="Search this transcript">
+<div id="matches"></div></section>
 <h2>Podcasts</h2>
 <form id="subscribe"><input id="feed" type="url" required placeholder="Podcast RSS or Atom URL" aria-label="Feed URL"> <button>Subscribe</button></form>
 <label>Import feed <input id="xml" type="file" accept=".xml,.rss,.atom"></label>
 <small>Show links and playback positions stay in this browser. Subscribe or refresh to contact a publisher.</small>
 <output id="notice" aria-live="polite"></output>
+<section id="browse" hidden>
+  <h2>Latest episodes</h2>
+  <input id="search" type="search" aria-label="Search podcasts" placeholder="Filter by show or episode">
+  <div id="latest"></div>
+  <button id="more" hidden>Show more</button>
+  <h2>Subscriptions</h2>
+</section>
 <section id="shelf"></section>
 <script src="detector.js"></script>
 <script src="ranges.js"></script>
 <script>
 const el = s => document.querySelector(s)
 const media = el('video'), side = el('#side'), statusLine = el('output'), jump = el('#jump')
-let ranges = [], generation = 0, local
+let ranges = [], generation = 0, local, lines=[], previousTime=0
+function clock(seconds){
+  return Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0')
+}
+function seekTo(t){
+  el('#auto').checked=false
+  media.currentTime=t
+}
+function showLines(){
+  const q=el('#find').value.trim().toLowerCase()
+  const hits=lines.filter(row=>row[1].toLowerCase().includes(q))
+  const box=el('#matches')
+  box.replaceChildren()
+  if (!hits.length) box.textContent='No matching passages.'
+  let offset=0
+  function next(){
+    more.remove()
+    for(const [t,text] of hits.slice(offset,offset+30))
+      box.append(button(clock(t)+' · '+text,()=>seekTo(t)))
+    offset+=30
+    if(offset<hits.length)box.append(more)
+  }
+  const more=button('More passages',next)
+  next()
+}
+el('#find').oninput=showLines
+function showBreaks(){
+  el('#review').replaceChildren()
+  for(const r of ranges){
+    const label=(r.optional?'Suggested':'Confirmed')+' · '+clock(r.start)+' – '+clock(r.end)+' · Preview'
+    el('#review').append(button(label,()=>seekTo(r.start)))
+  }
+  el('#transcript').hidden=!lines.length
+  if(lines.length)showLines()
+}
 function clearBreaks(){
   generation++
   ranges = []
+  lines = []
+  el('#find').value=''
+  el('#matches').replaceChildren()
+  el('#undo').hidden=true
+  showBreaks()
   jump.hidden = true
   el('#auto').checked = false
   statusLine.textContent = ''
@@ -51,16 +115,25 @@ function loadMedia(src,episode=null){
   side.value = ''
   if (local) URL.revokeObjectURL(local)
   local = src instanceof File ? URL.createObjectURL(src) : null
+  media.removeAttribute("data-audio")
   media.src = local || src
 }
-el('#file').onchange = e => { if(e.target.files[0]) loadMedia(e.target.files[0]) }
+el('#file').onchange = e => {
+  const [first,...rest]=e.target.files
+  if(first)loadMedia(first)
+  for(const file of rest) enqueue({title:file.name,file})
+  e.target.value=''
+}
 el('#direct').onsubmit = e => {
   e.preventDefault()
   const url = new URL(el('#url').value)
   if(webLink(url.href)) loadMedia(url.href)
   else statusLine.textContent = 'Use an HTTP or HTTPS media link.'
 }
-media.onloadedmetadata = () => { side.disabled = !Number.isFinite(media.duration) }
+media.onloadedmetadata = () => {
+  side.disabled = !Number.isFinite(media.duration)
+  media.toggleAttribute('data-audio',media.videoWidth===0)
+}
 media.onerror = () => {clearBreaks(); side.disabled = true; statusLine.textContent = 'Unable to play this media.'}
 side.onchange = async () => {
   clearBreaks()
@@ -71,18 +144,29 @@ side.onchange = async () => {
     if(request !== generation) return
     const data=JSON.parse(text)
     ranges = readRanges(Array.isArray(data?.lines) ? {maybe:suggest(data.lines,media.duration)} : data,media.duration)
-    statusLine.textContent = ranges.length + (data.lines ? ' suggestions · manual only' : ' breaks loaded.')
+    lines=Array.isArray(data.lines)?data.lines:[]
+    showBreaks()
+    statusLine.textContent = ranges.length + (lines.length ? ' suggested · manual only' : ' breaks loaded.')
     update()
   } catch(e) { if(request === generation) statusLine.textContent = e.message }
+}
+function skip(to){
+  previousTime=media.currentTime
+  el('#undo').hidden=false
+  media.currentTime=to
+}
+el('#undo').onclick=()=>{
+  seekTo(previousTime)
+  el('#undo').hidden=true
 }
 function update(){
   const step = action(ranges,media.currentTime,el('#auto').checked)
   jump.hidden = !step
-  if(step && step.automatic && !media.paused && !media.seeking) media.currentTime = step.to
+  if(step && step.automatic && !media.paused && !media.seeking) skip(step.to)
 }
 jump.onclick = () => {
   const step = action(ranges,media.currentTime,false)
-  if(step) media.currentTime = step.to
+  if(step) skip(step.to)
 }
 media.ontimeupdate = media.onplay = el('#auto').onchange = update
 </script>
