@@ -31,7 +31,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      # The runner image ships the Android SDK (ANDROID_HOME); Gradle fetches the platform it needs.
       - run: ./gradlew --no-daemon :core:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
