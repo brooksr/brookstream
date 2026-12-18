@@ -22,3 +22,6 @@ node_modules/
 # Generated benchmark files.
 inputs.json
 predictions.json
+
+# The server's data folder (compose.yaml).
+/data/

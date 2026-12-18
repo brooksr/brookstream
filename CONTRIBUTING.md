@@ -38,6 +38,18 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - For UI changes, check at least: subscribe from Find and from a feed URL, play and resume an episode, the queue, a LibriVox book, a radio station and its sleep timer, News refresh, rotating the phone, and Android Auto if you touched the player service (the Desktop Head Unit works).
 - Use the app without any server configured: everything outside Watch has to work standalone.
 
+### Server
+
+Python 3.9+, standard library only (keep it that way: the container installs nothing).
+
+```sh
+cd server
+python3 -B -m unittest discover -s tests -t .
+BROOKSTREAM_TOKEN=dev python3 -m brookstream_server --data /tmp/bs-data     # then point the app at it
+```
+
+Tests must not use the network: pass a fake fetcher, as `tests/test_server.py` does.
+
 ## Adding a benchmark case
 
 Cases live in [`sponsor_eval/cases.json`](sponsor_eval/cases.json):

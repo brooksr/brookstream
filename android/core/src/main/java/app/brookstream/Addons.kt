@@ -12,8 +12,12 @@ import org.json.JSONObject
  * (see [BrookstreamApp.addons]), so the core code never needs to know what it is.
  */
 open class Addons {
-    /** Keeps the shared show list and listening progress, and serves ad-free copies; null when there's none. */
-    open val server: HomeServer? get() = null
+    /** Keeps the shared show list and listening progress, and serves ad-free copies; null when there's none.
+     *  By default, the Brookstream server set in Settings. */
+    open val server: HomeServer? get() = BrookstreamServer.fromSettings()
+
+    /** Settings offers a Brookstream server address and token (off when the build brings its own server). */
+    open val serverSetup: Boolean get() = true
 
     /** Your media server's addresses (see [MediaServer]), the preferred first: audiobooks, music and video you own. */
     open val mediaServerUrls: List<String> get() = emptyList()
@@ -87,6 +91,12 @@ interface HomeServer {
 
     /** Requests for ad-free copies are taken, and skips are learned from. */
     val makesAdFree: Boolean get() = true
+
+    /** The app's subscriptions go to the "subscriptions" record ({"shows": [...]}), and the server follows those feeds. */
+    val takesSubscriptions: Boolean get() = false
+
+    /** The server publishes watch/watch.json, so the Watch tab shows. */
+    val hasWatch: Boolean get() = !takesSubscriptions
 
     /** Something (a TV app) plays what's written to the "cast" record. */
     val canCast: Boolean get() = false

@@ -45,7 +45,7 @@ object Offline {
     fun init(c: Context) {
         dir = File(c.noBackupFilesDir, "podcast-audio").apply { mkdirs() }
         publish()
-        if (Addons.current.server == null) return
+        if (Addons.current.server?.makesAdFree != true) return
         val work = PeriodicWorkRequestBuilder<OfflineWorker>(6, TimeUnit.HOURS)
             .setConstraints(constraints()).build()
         val prefs = c.getSharedPreferences("player", 0)

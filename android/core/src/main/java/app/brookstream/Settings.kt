@@ -58,6 +58,8 @@ object Settings {
     private val adFreeP = Pref("adFree", true)
     private val autoSkipP = Pref("autoSkipSponsors", true)
     private val autoRefreshP = Pref("autoRefresh", true)
+    private val serverUrlP = Pref("serverUrl", "")
+    private val serverTokenP = Pref("serverToken", "")      // sealed (Secrets)
 
     /** "system", "light" or "dark". */
     var theme: String get() = themeP.state.value; set(v) = themeP.set(v)
@@ -75,10 +77,18 @@ object Settings {
     /** Check for new episodes every 15 minutes while the app is showing. */
     var autoRefresh: Boolean get() = autoRefreshP.state.value; set(v) = autoRefreshP.set(v)
 
+    /** A Brookstream server's address, like http://192.0.2.10:8790; "" for none. */
+    var serverUrl: String get() = serverUrlP.state.value; set(v) = serverUrlP.set(v.trim())
+    @Volatile private var tokenPlain: String? = null
+    /** Its token, kept encrypted on the phone. */
+    var serverToken: String
+        get() = tokenPlain ?: Secrets.open(serverTokenP.state.value).also { tokenPlain = it }
+        set(v) { tokenPlain = v.trim(); serverTokenP.set(Secrets.seal(v.trim())) }
+
     fun init(ctx: Context) {
         if (prefs != null) return
         val p = ctx.getSharedPreferences("player", 0).also { prefs = it }
-        listOf(themeP, dynamicColorP, startTabP, skipBackP, skipForwardP, offlineCountP, adFreeP, autoSkipP, autoRefreshP).forEach { it.load(p) }
+        listOf(themeP, dynamicColorP, startTabP, skipBackP, skipForwardP, offlineCountP, adFreeP, autoSkipP, autoRefreshP, serverUrlP, serverTokenP).forEach { it.load(p) }
     }
 
     /** The tab to open on: the start tab, or the last one used. */
@@ -114,7 +124,7 @@ fun SettingsScreen(repo: Repo, onClose: () -> Unit) {
             Choices(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), Settings.theme, { Settings.theme = it })
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) Toggle("Wallpaper colours", "Material You colours from your wallpaper", Settings.dynamicColor, { Settings.dynamicColor = it })
             Label("Open on")
-            Choices(START_TABS.filter { it.first != 6 || Addons.current.server != null }, Settings.startTab, { Settings.startTab = it })
+            Choices(START_TABS.filter { it.first != 6 || Addons.current.server?.hasWatch == true }, Settings.startTab, { Settings.startTab = it })
 
             Section("Playback")
             Label("Speed for new episodes")
@@ -123,10 +133,10 @@ fun SettingsScreen(repo: Repo, onClose: () -> Unit) {
             Choices(listOf(5, 10, 30).map { it to "$it s" }, Settings.skipBackSec, { Settings.skipBackSec = it })
             Label("Skip forward")
             Choices(listOf(5, 10, 30).map { it to "$it s" }, Settings.skipForwardSec, { Settings.skipForwardSec = it })
-            Toggle("Ad-free copies", "Play the server's copy with the ads cut, when there is one (at home)", Settings.adFree, { Settings.adFree = it })
-            Toggle("Skip sponsor reads", "Jump over the host's ad reads the server found, without asking", Settings.autoSkipSponsors, { Settings.autoSkipSponsors = it })
+            if (Addons.current.server?.makesAdFree == true) Toggle("Ad-free copies", "Play the server's copy with the ads cut, when there is one (at home)", Settings.adFree, { Settings.adFree = it })
+            if (Addons.current.server?.makesAdFree == true) Toggle("Skip sponsor reads", "Jump over the host's ad reads the server found, without asking", Settings.autoSkipSponsors, { Settings.autoSkipSponsors = it })
 
-            if (Addons.current.server != null) {
+            if (Addons.current.server?.makesAdFree == true) {
                 Section("On this phone")
                 val saved by Offline.saved.collectAsState()
                 val saving by Offline.status.collectAsState()
@@ -141,6 +151,8 @@ fun SettingsScreen(repo: Repo, onClose: () -> Unit) {
                     Text(saving.ifEmpty { "Check downloads" })
                 }
             }
+            OpmlSection(repo)
+            if (Addons.current.serverSetup) ServerSection(repo)
             Section("Updates")
             Toggle("Check for new episodes", "Every 15 minutes while Brookstream is open", Settings.autoRefresh, { Settings.autoRefresh = it })
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -197,4 +209,95 @@ fun Toggle(title: String, detail: String?, checked: Boolean, onChange: (Boolean)
         Spacer(Modifier.width(12.dp))
         Switch(checked, null)
     }
+}
+
+/** Settings → Server: a Brookstream server's address and token, with a check that both work. */
+@Composable
+private fun ServerSection(repo: Repo) {
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(Settings.serverUrl) }
+    var token by remember { mutableStateOf(Settings.serverToken) }
+    var note by remember { mutableStateOf(if (Settings.serverUrl.isEmpty()) "" else "Saved.") }
+    var ok by remember { mutableStateOf(true) }
+    var checking by remember { mutableStateOf(false) }
+    Section("Server")
+    Text("Optional. A Brookstream server keeps your shows and progress in step across devices and reads the feeds for you. " +
+        "Run one with Docker (see the project's README), then enter its address.",
+        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        label = { Text("Address") }, placeholder = { Text("http://192.168.1.20:8790") }, singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri))
+    OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        label = { Text("Token") }, singleLine = true,
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(enabled = !checking, onClick = {
+            val u = url.trim().trimEnd('/')
+            if (u.isNotEmpty() && !u.startsWith("http://") && !u.startsWith("https://")) { ok = false; note = "The address starts with http:// or https://."; return@TextButton }
+            checking = true
+            scope.launch {
+                val result = if (u.isEmpty()) Result.success("") else
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { BrookstreamServer(u, token.trim()).ping() } }
+                checking = false
+                result.fold({ version ->
+                    Settings.serverUrl = u; Settings.serverToken = token
+                    ok = true
+                    note = if (u.isEmpty()) "No server: shows and progress stay on this phone." else "Connected (server $version). Your shows are sent to it."
+                    if (u.isNotEmpty()) { repo.pushSubscriptions(); repo.refresh(everything = false) }
+                }, { e -> ok = false; note = "Couldn't connect: ${e.message ?: e.javaClass.simpleName}" })
+            }
+        }) { Text(if (checking) "Checking…" else "Save and check") }
+        if (Settings.serverUrl.isNotEmpty()) TextButton(onClick = {
+            url = ""; token = ""; Settings.serverUrl = ""; Settings.serverToken = ""; ok = true; note = "No server: shows and progress stay on this phone."
+        }) { Text("Disconnect") }
+    }
+    if (note.isNotEmpty()) Text(note, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        color = if (ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+}
+
+/** Settings → Your shows: move subscriptions in from another podcast app, or out to one (OPML files). */
+@Composable
+private fun OpmlSection(repo: Repo) {
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val importer = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true; note = "Reading the file and each show's feed…"
+        scope.launch {
+            note = runCatching {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().take(5_000_000).toByteArray().decodeToString() }
+                }
+                val (added, had) = repo.importOpml(text)
+                "Added $added show${if (added == 1) "" else "s"}" + if (had > 0) " ($had already followed)." else "."
+            }.getOrElse { "Couldn't import: ${it.message ?: it.javaClass.simpleName}" }
+            busy = false
+        }
+    }
+    val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/x-opml")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            note = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri)!!.use { it.write(repo.exportOpml().toByteArray()) }
+                }
+                "Saved."
+            }.getOrElse { "Couldn't save: ${it.message ?: it.javaClass.simpleName}" }
+        }
+    }
+    Section("Your shows")
+    Text("Bring your subscriptions from another podcast app, or take them to one, as an OPML file.",
+        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(enabled = !busy, onClick = { importer.launch(arrayOf("text/x-opml", "text/xml", "application/xml", "application/octet-stream", "text/plain", "*/*")) }) {
+            Text("Import OPML")
+        }
+        TextButton(onClick = { exporter.launch("brookstream-shows.opml") }) { Text("Export OPML") }
+    }
+    if (note.isNotEmpty()) Text(note, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

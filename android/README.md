@@ -1,8 +1,8 @@
 # Brookstream for Android
 
-An all-in-one listening app: podcasts with ad-free copies and sponsor skips, LibriVox audiobooks with read-along text, live radio (Radio Browser, Radio Garden, SomaFM), relaxing sounds, RSS news without an algorithm, and a Watch list of what's on your streaming services (TMDB). It also works with Android Auto and the phone's assistant ("play … on Brookstream").
+An all-in-one listening app: podcasts with ad-free copies and sponsor skips, LibriVox audiobooks, live radio (Radio Browser, Radio Garden, SomaFM), relaxing sounds, RSS news without an algorithm, and a Watch list of what's on your streaming services (TMDB). It also works with Android Auto and the phone's assistant ("play … on Brookstream").
 
-> **Status:** early. The app works on its own: subscriptions, feeds and progress stay on the phone. The optional self-hosted server (shared lists, ad-free copies, your own media, the Watch catalogue) is next; see [the roadmap](../ROADMAP.md).
+> **Status:** early. The app works on its own: subscriptions, feeds and progress stay on the phone. Connect the optional [Brookstream server](../server/README.md) in Settings → Server to share shows and progress across devices; ad-free copies, your own media and the Watch catalogue come next ([roadmap](../ROADMAP.md)).
 
 ## Build
 
@@ -28,7 +28,7 @@ app/    The public app (app.brookstream): core with no add-ons.
 
 | Hook | What it adds |
 |---|---|
-| `server: HomeServer?` | Shared show list, listening progress, skip log, ad-free copies, casting to a TV |
+| `server: HomeServer?` | Shared show list, listening progress, skip log, ad-free copies, casting to a TV. Default: the Brookstream server set in Settings (`BrookstreamServer`) |
 | `mediaServerUrls` | Your own audiobooks, music and video (see the media server API below) |
 | `home: Place?` | Where "Nearby" radio is |
 | `canFind` / `Finder` | A sheet for adding media to your server |
@@ -71,6 +71,7 @@ Point your manifest's `android:name` at it. Changes to `core` go upstream as pul
 | record `skips` | `{"skips": {episodeId: [[from, to, clean, at, showId]]}}` |
 | record `adfree-requests` | `{"requests": {episodeId: unixTime}}` |
 | record `cast` | What a TV should play next |
+| record `subscriptions` | `{"shows": [{id, title, author, feed, art, category}]}`: the shows added on the phone, for servers that follow them (`takesSubscriptions`) |
 
 **Media server** (HTTP, JSON): `/books.json`, `/music/albums?q=`, `/music/album/<id>`, `/music/shuffle?n=`, `/video/library`, `/video/library/<id>`, `/watch/search?q=`.
 

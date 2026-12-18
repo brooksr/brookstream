@@ -1,0 +1,13 @@
+# docker compose up -d   (set BROOKSTREAM_TOKEN in .env next to this file first)
+services:
+  brookstream:
+    build: ./server
+    container_name: brookstream
+    restart: unless-stopped
+    ports:
+      - "8790:8790"
+    environment:
+      BROOKSTREAM_TOKEN: ${BROOKSTREAM_TOKEN:?set BROOKSTREAM_TOKEN in .env}
+      BROOKSTREAM_REFRESH_MINUTES: ${BROOKSTREAM_REFRESH_MINUTES:-30}
+    volumes:
+      - ./data:/data

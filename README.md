@@ -8,7 +8,7 @@ Brookstream is a self-hosted personal media hub for listening and watching. It c
 - **Ads are cut conservatively.** Losing part of the show counts as worse than hearing an ad, and a public benchmark ([`sponsor_eval/`](sponsor_eval/README.md)) holds every detector to that.
 - **Works on its own.** The app needs no server to start: subscribe, listen and read straight from the source.
 
-> **Status:** early. The Android app is in daily use by its author and now public. The self-hosted server is the next milestone (see the [roadmap](ROADMAP.md)). The browser player is deliberately plain.
+> **Status:** early. The Android app is in daily use by its author and now public. The self-hosted server (v0.1) syncs your shows and progress; its ad-free pass is the next milestone (see the [roadmap](ROADMAP.md)). The browser player is deliberately plain.
 
 ## What's in it
 
@@ -42,7 +42,7 @@ Using it:
 2. **Books**: browse the LibriVox shelves and press play. Parts play in order and the place is kept.
 3. **Music**: radio by genre, nearby, SomaFM or **Find** (any station Radio Browser or Radio Garden knows), plus **Relax**.
 4. **News**: starter feeds by category; add any site or topic with **Find**.
-5. **Settings** (the logo, top left): theme, start tab, skip lengths, and when to check for new episodes.
+5. **Settings** (the logo, top left): theme, start tab, skip lengths, when to check for new episodes, **Import / Export OPML** to move your subscriptions from or to another podcast app, and **Server** to connect a Brookstream server.
 
 How the app is built, and how to add your own integrations without forking it: [android/README.md](android/README.md).
 
@@ -96,11 +96,19 @@ Loading a different recording clears the skip file and turns automatic skipping 
 
 ### Self-hosted server
 
-Coming next: one Docker Compose service that refreshes feeds, keeps progress in sync across your devices, makes ad-free copies with a local model (any OpenAI-compatible endpoint, such as llama.cpp or MLX), and serves your own audiobooks, music and video. The API the app already speaks is documented in [android/README.md](android/README.md#server-apis-for-implementers). See the [roadmap](ROADMAP.md).
+Optional. It reads your shows' feeds on a schedule and keeps listening progress in step across your phones. Standard-library Python in one container:
+
+```sh
+echo "BROOKSTREAM_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" > .env
+docker compose up -d
+```
+
+Then, in the app, open **Settings → Server**, enter `http://<server address>:8790` and the token. Details, settings and the API: [server/README.md](server/README.md). Coming next: ad-free copies made with a local model (any OpenAI-compatible endpoint, such as llama.cpp or MLX), your own audiobooks, music and video, and the Watch catalogue.
 
 ## Privacy
 
-- **Android app:** no account, analytics or third-party tracking. It talks only to the feed, directory, radio and news hosts you use, and to a server you configure. Listening history stays on the phone unless you set up a home server.
+- **Android app:** no account, analytics or third-party tracking. It talks only to the feed, directory, radio and news hosts you use, and to a server you configure. Listening history stays on the phone unless you set up a server. The server token is kept encrypted with a key in the Android Keystore.
+- **Server:** your progress and subscriptions stay in its data folder. It contacts only the feed and artwork hosts of the shows you follow.
 - **Browser player:**
   - There is no backend, no analytics and no third-party script. The page talks only to the feed and media hosts you choose.
   - Feed requests are sent without cookies and without a referrer.
@@ -112,6 +120,7 @@ Coming next: one Docker Compose service that refreshes feeds, keeps progress in 
 
 ```
 android/            The Android app: core/ (the whole app, as a library) and app/ (the public build)
+server/             The self-hosted server (Python, standard library only); compose.yaml runs it
 index.html          Browser player: page, styles and player wiring
 library.js          Browser player: feed parsing, subscriptions and resume (localStorage)
 ranges.js           Skip-file validation and the skip decision (pure, tested)
@@ -126,6 +135,7 @@ ROADMAP.md          What's planned: the server, then the browser player on top o
 ```sh
 npm test                                   # Node 18+ and Python 3.9+, nothing to install
 npm run bench                              # score detector.js on the sponsor_eval cases
+cd server && python3 -B -m unittest discover -s tests -t .
 cd android && ./gradlew :core:testDebugUnitTest :app:assembleDebug
 ```
 
@@ -147,9 +157,9 @@ The headline number is `content_lost_s`, the seconds of real show you would have
 
 Contributions are welcome. The most useful right now are:
 
-- **The server:** feed refresh, sync, the ad-free pipeline (see the [roadmap](ROADMAP.md))
+- **The server:** the ad-free pipeline, a media library from local folders, the Watch catalogue (see the [roadmap](ROADMAP.md))
 - **Benchmark cases**, especially tricky negatives (a host criticizing an advertiser, a parody ad)
-- **Android:** OPML import/export, in-app server setup, accessibility, bugs with feeds that don't parse
+- **Android:** accessibility, tablets, bugs with feeds that don't parse
 - **Feed and station compatibility fixes**, in either player
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. In short: use fictional data only, keep anything specific to one household out of the shared code (Android has `Addons` hooks for that), and never make skipping more aggressive without a test case showing it's safe. Brookstream plays media from legitimate sources: features that find or download copyrighted media from unauthorized sources won't be accepted.

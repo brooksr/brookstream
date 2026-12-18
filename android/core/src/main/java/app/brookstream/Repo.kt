@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -356,7 +357,22 @@ class Repo(private val context: Context) {
     private fun showFromJson(s: JSONObject, added: Boolean) = Show(s.getString("id"), s.optString("title"), s.optString("author"),
         s.optString("feed"), s.optString("art"), s.optLong("newest"), s.optString("category").ifEmpty { "Other" }, added = added)
 
+    private val pushScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /** Sends the shows added here to a server that follows them (record "subscriptions"); quietly skipped when it can't. */
+    suspend fun pushSubscriptions() = withContext(Dispatchers.IO) {
+        val srv = server?.takeIf { it.takesSubscriptions } ?: return@withContext
+        val shows = JSONArray().apply {
+            _added.value.forEach { s ->
+                put(JSONObject().put("id", s.id).put("title", s.title).put("author", s.author).put("feed", s.feed)
+                    .put("art", s.art).put("category", s.category))
+            }
+        }
+        runCatching { srv.write("subscriptions", JSONObject().put("shows", shows), shows.length().toString()) }
+    }
+
     private fun saveAdded() {
+        pushScope.launch { pushSubscriptions() }
         write("added.json", JSONArray().apply {
             _added.value.forEach { s ->
                 put(JSONObject().put("id", s.id).put("title", s.title).put("author", s.author).put("feed", s.feed)
@@ -694,6 +710,11 @@ class Repo(private val context: Context) {
      */
     fun unsubscribe(id: String) {
         val show = _shows.value.firstOrNull { it.id == id } ?: return
+        // Added here and now also on the server's list (which came from this phone's subscriptions): drop it from both.
+        if (!show.added && _added.value.any { it.id == id }) {
+            _added.update { list -> list.filter { it.id != id } }
+            saveAdded()
+        }
         if (show.added) {
             _added.update { list -> list.filter { it.id != id } }
             saveAdded()
@@ -705,6 +726,60 @@ class Repo(private val context: Context) {
         publishShows()
         // Still viewable (and re-subscribable) until the app closes.
         previews[id] = show.copy(added = false)
+    }
+
+    // ---------- OPML ----------
+
+    /**
+     * Subscribes to every feed in an OPML file (other podcast apps export one). Shows already followed are
+     * skipped. Returns how many were added and how many were already here; throws when it isn't OPML.
+     */
+    suspend fun importOpml(text: String): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val p = android.util.Xml.newPullParser()
+        p.setInput(java.io.StringReader(text))
+        val found = mutableListOf<Pair<String, String>>()         // feed, title
+        var sawOpml = false
+        while (p.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            if (p.eventType != org.xmlpull.v1.XmlPullParser.START_TAG) continue
+            if (p.name.equals("opml", true)) sawOpml = true
+            if (!p.name.equals("outline", true)) continue
+            val url = (p.getAttributeValue(null, "xmlUrl") ?: p.getAttributeValue(null, "xmlurl"))?.trim().orEmpty()
+            if (url.startsWith("http://") || url.startsWith("https://"))
+                found += url to (p.getAttributeValue(null, "title") ?: p.getAttributeValue(null, "text")).orEmpty().trim()
+        }
+        if (!sawOpml) throw IllegalArgumentException("That file isn't OPML.")
+        val have = _shows.value.map { it.feed.trimEnd('/') }.toSet()
+        val new = found.distinctBy { it.first.trimEnd('/') }.filter { it.first.trimEnd('/') !in have }
+        val sem = Semaphore(6)
+        coroutineScope {
+            new.map { (feed, title) -> async { sem.withPermit {
+                val head = runCatching { httpText(feed, 15000)?.take(256 * 1024) }.getOrNull().orEmpty()
+                val art = Regex("""<itunes:image[^>]*href=["']([^"']+)["']""").find(head)?.groupValues?.get(1)
+                    ?: Regex("""<image>\s*<url>([^<]+)</url>""").find(head)?.groupValues?.get(1).orEmpty()
+                val name = title.ifEmpty {
+                    Regex("""<title>(?:<!\[CDATA\[)?([^<\]]+)""").find(head)?.groupValues?.get(1)?.trim().orEmpty()
+                }.ifEmpty { feed }
+                val author = Regex("""<itunes:author>(?:<!\[CDATA\[)?([^<\]]+)""").find(head)?.groupValues?.get(1)?.trim().orEmpty()
+                Show("f" + episodeId(feed), android.text.Html.fromHtml(name, 0).toString(), author, feed, art.trim(), 0, "Other")
+            } } }.awaitAll()
+        }.forEach { subscribe(it) }
+        new.size to (found.size - new.size)
+    }
+
+    /** Every show followed here, as OPML for another app. */
+    fun exportOpml(): String {
+        fun esc(v: String) = v.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+        val rows = _shows.value.filter { it.feed.isNotEmpty() }.joinToString("\n") { s ->
+            """    <outline type="rss" text="${esc(s.title)}" title="${esc(s.title)}" xmlUrl="${esc(s.feed)}"/>"""
+        }
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Brookstream subscriptions</title></head>
+  <body>
+$rows
+  </body>
+</opml>
+"""
     }
 
     /** Episodes in progress (maybe started on the TV) that aren't among each show's newest. */

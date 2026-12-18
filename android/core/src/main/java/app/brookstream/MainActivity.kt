@@ -292,7 +292,7 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
     val opened by repo.opened.collectAsStateWithLifecycle()
     val playing = rememberPlaying(controller)
     // 7 was the Relax tab, now a pill in Music.
-    var tab by rememberSaveable { mutableIntStateOf(Settings.firstTab().let { if (it == 6 && Addons.current.server == null) 1 else if (it == 7) 5 else it }) }
+    var tab by rememberSaveable { mutableIntStateOf(Settings.firstTab().let { if (it == 6 && Addons.current.server?.hasWatch != true) 1 else if (it == 7) 5 else it }) }
     if (tab == 3 || tab == 0) tab = 1   // Discover and Latest are both part of Shows now
     LaunchedEffect(tab) { Settings.rememberTab(tab) }
     /** The settings page, opened from the logo; it slides in from the left. */
@@ -574,7 +574,7 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
                     NavigationBarItem(selected = tab == 5, onClick = { select(5) }, icon = { Icon(Icons.Filled.MusicNote, null) }, label = { Text("Music") })
                     NavigationBarItem(selected = tab == 2, onClick = { select(2) }, icon = { Icon(Icons.Filled.Newspaper, null) }, label = { Text("News") })
                     // Home build only for now (the shareable one has no list to show).
-                    if (Addons.current.server != null) NavigationBarItem(selected = tab == 6, onClick = { select(6) }, icon = { Icon(Icons.Filled.Movie, null) }, label = { Text("Watch") })
+                    if (Addons.current.server?.hasWatch == true) NavigationBarItem(selected = tab == 6, onClick = { select(6) }, icon = { Icon(Icons.Filled.Movie, null) }, label = { Text("Watch") })
                 }
             }
         },

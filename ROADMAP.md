@@ -6,15 +6,16 @@ Brookstream is becoming a self-hosted personal media hub: podcasts without ads, 
 
 - [x] The full app as `android/core` plus a public `android/app`, with every household-specific integration behind `Addons`
 - [x] Starter lists only: general news feeds, LibriVox picks, an empty show list
-- [ ] In-app setup for a server address and token (no build-time configuration)
-- [ ] Screenshots with a synthetic library; CI builds the APK
-- [ ] OPML import and export
+- [x] In-app setup for a server address and token (Settings → Server; the token is kept encrypted)
+- [x] OPML import and export (Settings → Your shows)
+- [x] CI builds the APK
+- [ ] Screenshots with a synthetic library
 
 ## 2. The server (`server/`, Docker Compose)
 
 One container that does the heavy work ahead of time, so the phone doesn't:
 
-- [ ] Feed refresh and the published show list (`podcasts/…`), plus the `progress`, `skips`, `adfree-requests` and `cast` records (the HomeServer API in [android/README.md](android/README.md))
+- [x] v0.1: feed refresh and the published show list (`podcasts/…`), shared records (`progress`, `skips`, `subscriptions`…), the phone's subscriptions as the server's show list, token auth, byte-range files, Docker Compose
 - [ ] Ad-free copies: transcription (faster-whisper or MLX Whisper), ad detection by a local model through any OpenAI-compatible endpoint (llama.cpp's `llama-server`, MLX) with an optional hosted fallback, and cutting. Gated by the [`sponsor_eval`](sponsor_eval/README.md) rule: no program audio lost.
 - [ ] Chapters, summaries and searchable transcripts from the same pass
 - [ ] Your own audiobooks, music and video from local folders (the media server API)
