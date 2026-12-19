@@ -24,7 +24,9 @@ One container that does the heavy work ahead of time, so the phone doesn't:
 - [x] Your own audiobooks, music, movies and shows from local folders (the media server API), matched to the Watch list by IMDb id or TMDB lookup
 - [x] The Watch list from TMDB with your own API key, for the services and region you choose (attribution shown)
 - [x] Backups of the server's state: nightly, download, restore
-- [ ] Ad detection measured per model on the [`sponsor_eval`](sponsor_eval/README.md) benchmark, with a recommended default
+- [x] Ad detection measured per model on the [`sponsor_eval`](sponsor_eval/README.md) benchmark, with a recommended default (Qwen4-35B-A3B, see [Models we've tested](README.md#models-weve-tested))
+- [x] Long episodes read in overlapping windows, and speech-to-text in pieces, so three-hour shows fit in memory
+- [ ] Ads that repeat across episodes (dynamic insertion) recognized from earlier copies
 - [ ] Learning from your skips (the `skips` record) and audio fingerprints of ads already found
 
 Processed episodes stay on your server: Brookstream never redistributes modified audio.

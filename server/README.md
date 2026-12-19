@@ -47,6 +47,7 @@ Put these in `.env` beside `compose.yaml`, or in the environment.
 | `BROOKSTREAM_LLM_URL` | none | An OpenAI-compatible endpoint, for example `http://host.docker.internal:8080/v1` (llama.cpp's `llama-server`, `mlx_lm.server`, LM Studio, vLLM, or a hosted service) |
 | `BROOKSTREAM_LLM_MODEL`, `BROOKSTREAM_LLM_KEY` | none | Its model name and key, if it needs them |
 | `BROOKSTREAM_LLM_MAX_TOKENS` | `12000` | The reply's limit (models that think first need room) |
+| `BROOKSTREAM_LLM_CHUNK_MINUTES` | `20` | Minutes of transcript per model request. Longer episodes are read in windows that overlap by 6 minutes, so a three-hour show needs no more memory than a short one |
 | `BROOKSTREAM_WHISPER_URL` | none | An OpenAI-compatible speech-to-text endpoint (`/audio/transcriptions`), such as whisper.cpp's server or speaches. It's for shows that don't publish transcripts. |
 | `BROOKSTREAM_WHISPER_MODEL`, `BROOKSTREAM_WHISPER_KEY` | `whisper-1` | |
 | `BROOKSTREAM_ADFREE_AHEAD` | `1` | The newest episodes per show to process before anyone plays them (`0`: only what's played or queued) |
@@ -71,11 +72,13 @@ You can also list shows by hand in `data/shows.json`, for example to follow a sh
 
 Episodes are taken in this order: ones being played, then ones the app asked for (anything played or queued on the phone), then the newest episode of each show.
 
-1. **Transcript:** the publisher's own, when the feed links one (Podcasting 2.0 `podcast:transcript`). Otherwise it comes from your speech-to-text server. If neither is available, the episode is left as it is.
+1. **Transcript:** the publisher's own, when the feed links one (Podcasting 2.0 `podcast:transcript`). Otherwise it comes from your speech-to-text server, sent in 30-minute pieces. If neither is available, the episode is left as it is.
 2. **Finding the ads:** your model reads the numbered transcript and returns:
    - the ads: host-read sponsor spots, inserted ads and network promos, each with how sure it is
    - chapters
    - a summary
+
+   Episodes longer than 20 minutes are read in overlapping 20-minute windows, then merged. The overlap is longer than any ad, so every ad is seen whole at least once, and a three-hour episode needs no more model memory than a short one.
 
    Without a model, the same cautious rules as the browser player are used. A sponsor read is only marked when it has a cue ("brought to you by"), an offer ("use code") and a return to the show.
 3. **Safety:** losing part of the show is worse than hearing an ad.

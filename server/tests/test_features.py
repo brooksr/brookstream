@@ -102,6 +102,90 @@ That's all for today.
 """
 
 
+class ChunkTest(unittest.TestCase):
+    """Long episodes go to the model in overlapping windows; speech-to-text goes in pieces."""
+    def setUp(self):
+        self.lines = [(i * 5.0, 'line %d' % i) for i in range(2400)]       # 3 h 20 min, a line every 5 s
+        self.total = 12000.0
+
+    def test_windows_overlap_by_more_than_the_longest_ad(self):
+        parts = adfree.windows(self.lines, 20)
+        self.assertEqual(parts[0][0], 0)
+        self.assertEqual(parts[-1][1], len(self.lines))
+        for (a, b), (c, d) in zip(parts, parts[1:]):
+            self.assertLess(c, b)
+            self.assertGreaterEqual(self.lines[b - 1][0] - self.lines[c][0], adfree.MAX_AD)
+        self.assertTrue(all(self.lines[b - 1][0] - self.lines[a][0] < 20 * 60 for a, b in parts))
+        self.assertEqual(adfree.windows(self.lines[:200], 20), [(0, 200)])   # short episodes: one request
+
+    def test_chunked_pass_uses_episode_line_numbers(self):
+        cfg = adfree.Config({'BROOKSTREAM_LLM_URL': 'http://model.invalid/v1'})
+        calls = []
+        def chat(c, system, user, timeout=900):
+            calls.append((system, user))
+            if system == adfree.SUMMARY_PROMPT:
+                return 'The whole episode.'
+            nums = [int(x) for x in __import__('re').findall(r'^\[(\d+)\]', user, __import__('re').M)]
+            ads = [{'first': 2000, 'last': 2005, 'kind': 'sponsor', 'sure': 0.9}] if 2000 in nums else []
+            return json.dumps({'ads': ads, 'chapters': [{'line': nums[0], 'title': 'Start'},
+                                                        {'line': nums[10], 'title': 'Part %d' % len(calls)}],
+                               'summary': 'part %d' % len(calls)})
+        old = adfree.chat
+        adfree.chat = chat
+        try:
+            ads, chapters, summary, how = adfree.find_ads(cfg, self.lines, self.total)
+        finally:
+            adfree.chat = old
+        windows = adfree.windows(self.lines, 20)
+        self.assertEqual(len(calls), len(windows) + 1)
+        self.assertIn('Part 2 of %d' % len(windows), calls[1][1])
+        self.assertTrue(all(len(u) < 20000 for _, u in calls))       # each request stays small
+        # The ad seen in two overlapping windows is the same range in the episode.
+        self.assertEqual({(s, e) for s, e, _, _ in ads}, {(10000.0, 10030.0)})
+        cuts, _ = adfree.plan(ads, self.total)
+        self.assertEqual(cuts, [(10000.0, 10030.0, 'sponsor')])
+        self.assertEqual(chapters[0], (0.0, 'Start'))      # later windows' first lines are not chapters
+        self.assertNotIn('Start', [n for _, n in chapters[1:]])
+        self.assertEqual(summary, 'The whole episode.')
+
+    def test_an_unreadable_part_leaves_its_ads_in(self):
+        cfg = adfree.Config({'BROOKSTREAM_LLM_URL': 'http://model.invalid/v1'})
+        def chat(c, system, user, timeout=900):
+            if 'Part 2 of' in user:
+                return 'I ran out of room while thinking'
+            return json.dumps({'ads': [], 'chapters': [], 'summary': 's'})
+        old = adfree.chat
+        adfree.chat = chat
+        try:
+            ads, _, summary, how = adfree.find_ads(cfg, self.lines, self.total)
+            self.assertEqual(how, 'model, 1 of %d parts unread' % len(adfree.windows(self.lines, 20)))
+            adfree.chat = lambda *a, **k: 'nothing'
+            with self.assertRaises(ValueError):
+                adfree.find_ads(cfg, self.lines, self.total)
+        finally:
+            adfree.chat = old
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'needs ffmpeg')
+    def test_speech_to_text_in_pieces(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, 'long.mp3')
+        tone(path, 70)
+        sizes = []
+        def piece(cfg, p):
+            sizes.append(adfree.duration(p))
+            return [(1.0, 'hello')]
+        old, adfree.WHISPER_PIECE = adfree.WHISPER_PIECE, 30
+        oldp, adfree.whisper_piece = adfree.whisper_piece, piece
+        try:
+            lines = adfree.whisper_lines(adfree.Config({}), path, 70)
+        finally:
+            adfree.WHISPER_PIECE, adfree.whisper_piece = old, oldp
+        self.assertEqual([t for t, _ in lines], [1.0, 31.0, 61.0])
+        self.assertEqual(len(sizes), 3)
+        self.assertLess(max(sizes), 31)
+
+
 class FakeServer:
     """What AdFree needs of the server: its folders and the records."""
     def __init__(self, folder):

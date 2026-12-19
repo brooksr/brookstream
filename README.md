@@ -136,7 +136,7 @@ hub.js              Browser player: your server's shows, ad-free copies, library
 ranges.js           Skip-file validation and the skip decision (pure, tested)
 detector.js         Conservative transcript-based sponsor suggestions (pure, tested)
 *.test.js           Node test runner tests
-sponsor_eval/       Offline benchmark: fictional cases, scorer, adapter for detector.js
+sponsor_eval/       Offline benchmark: fictional clips and full episodes, scorer, model runner (bench.py)
 ROADMAP.md          What's done and what's next
 ```
 
@@ -162,6 +162,28 @@ python3 sponsor_eval/score.py predictions.json
 ```
 
 The headline number is `content_lost_s`, the seconds of real show you would have skipped. See [`sponsor_eval/README.md`](sponsor_eval/README.md) for the scoring rules.
+
+## Models we've tested
+
+The server's ad pass works with any OpenAI-compatible model. Here's how some local ones did on the [benchmark](sponsor_eval/README.md), through the server's own prompt, parser, safety rules and 20-minute windows, with a 12,000-token reply limit. Every episode is fictional. Each model saw each case once, so a one-case difference isn't meaningful.
+
+| Model | Ran on | Short clips | Full episodes (up to 3 h 18 min) | Fake-ad traps | Ads left in | Show cut | Total time |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Qwen4-35B-A3B, Q8 (Unsloth UD-Q8_K_XL), thinking on | Splash 1.8.2, M5 Pro 64 GB | 5/8 | 10/10 | 4/5 | 8 s | 87 s | 7 min |
+| Qwen4-35B-A3B, Q4 (Unsloth UD-Q4_K_XL), thinking on | llama.cpp, M1 Pro 32 GB | 6/8 | 10/10 | 5/5 | 5 s | 38 s | 77 min |
+| Muse Glimmer 1.5 30B, INT4, xhigh reasoning | muse-inference (Metal), M5 Pro 64 GB | 7/8 | 8/10 | 4/5 | 18 s | 42 s | 62 min |
+| Nemotron Labs Cascade 3 30B-A3B, MLX 8-bit, thinking on | mlx_lm, M5 Pro 64 GB | 6/8 | 2/10 | 0/5 | 234 s | 297 s | 71 min |
+| No model: the built-in rules | anything | 8/8 | 1/10 | 1/5 | 1,289 s | 0 s | instant |
+
+An episode passes when fewer than 5 seconds of ads are left in and fewer than 3 seconds of the show are cut. Tested December 2026. Raw results are in [`sponsor_eval/results/`](sponsor_eval/results/).
+
+- **Qwen4-35B-A3B is the one to use.** Both builds found every ad in all ten full episodes, including the three-hour one. The 8-bit build on Splash was by far the fastest, and the 4-bit build on a 32 GB M1 laptop did just as well, only slower. Its misses were the short clips where a host reads a fake ad as part of the show (a parody, an editing exercise, an expired sponsor), and a 1958 radio commercial played for discussion.
+- **Glimmer 1.5** was the best at telling fake ads from real ones in the short clips. It left a few seconds at the edges of some breaks, which is why it missed two full episodes.
+- **Cascade 3** often thought past the 12,000-token limit without answering. It also cut fake ads and parts of the show. It isn't recommended for this job.
+- **The built-in rules** never cut the show, but they only catch classic reads that say "brought to you by", give a code and then say "back to the show".
+- **Chapters** land within 20 seconds of a real topic change about 90% of the time with Qwen4 and Glimmer.
+
+To add a model, run `python3 sponsor_eval/bench.py --url … --model … --label …` and open a pull request with its results file.
 
 ## Contributing
 

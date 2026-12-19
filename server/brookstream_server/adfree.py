@@ -37,6 +37,8 @@ MIN_AD, MAX_AD = 8.0, 300.0
 MAX_SHARE = 0.34          # cutting more than this of an episode means something's wrong: cut nothing
 SURE = 0.75               # model confidence needed to cut; below, it's only offered as "maybe"
 JOIN = 3.0
+OVERLAP = 6 * 60.0        # between transcript windows: longer than the longest ad (MAX_AD)
+WHISPER_PIECE = 30 * 60   # seconds of audio per speech-to-text request
 KEEP_COPIES = 150
 MAX_TRIES = 3
 PLAYING = 20 * 60
@@ -55,6 +57,8 @@ class Config:
         self.llm_key = env.get('BROOKSTREAM_LLM_KEY', '')
         # Room for models that think before answering.
         self.llm_max_tokens = int(env.get('BROOKSTREAM_LLM_MAX_TOKENS', '12000'))
+        # Minutes of transcript per model request; long episodes are read in overlapping windows.
+        self.llm_chunk_minutes = max(8, int(env.get('BROOKSTREAM_LLM_CHUNK_MINUTES', '20')))
         self.whisper_url = env.get('BROOKSTREAM_WHISPER_URL', '').rstrip('/')
         self.whisper_model = env.get('BROOKSTREAM_WHISPER_MODEL', 'whisper-1')
         self.whisper_key = env.get('BROOKSTREAM_WHISPER_KEY', '')
@@ -124,8 +128,28 @@ def publisher_lines(ep, fetch=catalog.fetch):
     return [(ln['t'], ln['x']) for ln in tr['lines'] if ln.get('x')] or None
 
 
-def whisper_lines(cfg, path):
-    """[(start, text)] from an OpenAI-compatible transcription server (verbose_json segments)."""
+def whisper_lines(cfg, path, total=None):
+    """[(start, text)] from an OpenAI-compatible transcription server, sent in 30-minute pieces so a
+    three-hour episode never has to fit in the server's memory at once."""
+    total = total if total is not None else duration(path)
+    if total <= WHISPER_PIECE * 1.1:
+        return whisper_piece(cfg, path)
+    out, folder = [], tempfile.mkdtemp(prefix='bs-whisper-')
+    try:
+        start = 0.0
+        while start < total:
+            piece = os.path.join(folder, 'piece.mp3')
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', '%.3f' % start, '-t', str(WHISPER_PIECE), '-i', path,
+                            '-vn', '-ac', '1', '-c:a', 'libmp3lame', '-b:a', '64k', piece], check=True, timeout=900)
+            out += [(round(start + t, 2), x) for t, x in whisper_piece(cfg, piece) or []]
+            start += WHISPER_PIECE
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return out or None
+
+
+def whisper_piece(cfg, path):
+    """[(start, text)] for one audio file (verbose_json segments)."""
     boundary = '----brookstream%d' % time.time_ns()
     with open(path, 'rb') as f:
         audio = f.read()
@@ -157,6 +181,10 @@ Find:
 
 Reply with JSON only, in exactly this shape:
 {"ads": [{"first": 12, "last": 19, "kind": "sponsor", "sure": 0.9}], "chapters": [{"line": 0, "title": "..."}], "summary": "..."}'''
+
+
+SUMMARY_PROMPT = '''These are summaries of consecutive parts of one podcast episode. Write two or three sentences on
+what the whole episode is about. Reply with the sentences only.'''
 
 
 def chat(cfg, system, user, timeout=1800):
@@ -204,33 +232,93 @@ def mmss(t):
     return '%d:%02d' % (t // 60, t % 60)
 
 
+def windows(lines, minutes):
+    """Line ranges [lo, hi) of about `minutes` each. Neighbours overlap by more than the longest ad,
+    so every ad sits whole in at least one window."""
+    size, step = minutes * 60.0, max(60.0, minutes * 60.0 - OVERLAP)
+    if not lines or lines[-1][0] - lines[0][0] <= size:
+        return [(0, len(lines))]
+    out, lo = [], 0
+    while True:
+        t0 = lines[lo][0]
+        hi = lo
+        while hi < len(lines) and lines[hi][0] < t0 + size:
+            hi += 1
+        out.append((lo, hi))
+        if hi >= len(lines):
+            return out
+        nxt = lo
+        while nxt < len(lines) and lines[nxt][0] < t0 + step:
+            nxt += 1
+        lo = max(nxt, lo + 1)
+
+
 def find_ads(cfg, lines, total):
-    """-> (ads [(start, end, kind, sure)], chapters [(t, title)], summary, how)."""
+    """-> (ads [(start, end, kind, sure)], chapters [(t, title)], summary, how).
+
+    Long episodes go to the model in overlapping windows (BROOKSTREAM_LLM_CHUNK_MINUTES, 20 by default),
+    so a three-hour show needs no more memory or context than a twenty-minute one."""
     if not cfg.llm_url:
         return [(s, e, 'sponsor', 1.0) for s, e in rules.suggest([list(x) for x in lines], total)], [], '', 'rules'
-    numbered = '\n'.join('[%d] %s %s' % (i, mmss(t), x) for i, (t, x) in enumerate(lines))
-    reply = parse_reply(chat(cfg, PROMPT, numbered))
-    def at(i, end=False):
-        i = max(0, min(int(i), len(lines) - 1))
-        if end:
-            return lines[i + 1][0] if i + 1 < len(lines) else total
-        return lines[i][0]
-    ads = []
-    for a in reply.get('ads', []) or []:
-        try:
-            first, last = int(a['first']), int(a['last'])
-            if last < first:
+    parts = windows(lines, cfg.llm_chunk_minutes)
+    ads, chapters, summaries, failed = [], [], [], 0
+    for n, (lo, hi) in enumerate(parts):
+        numbered = '\n'.join('[%d] %s %s' % (i, mmss(lines[i][0]), lines[i][1]) for i in range(lo, hi))
+        if len(parts) > 1:
+            numbered = ('Part %d of %d of a %s episode (lines %d to %d). An ad can start before this part or run past it: '
+                        'mark the lines you can see.\n\n' % (n + 1, len(parts), mmss(total), lo, hi - 1)) + numbered
+        reply = None
+        for attempt in (1, 2):
+            try:
+                reply = parse_reply(chat(cfg, PROMPT, numbered))
+                break
+            except ValueError:
+                if len(parts) == 1:
+                    raise
+        if reply is None:
+            # One unreadable window leaves that stretch's ads in, which is the safe direction.
+            failed += 1
+            log('no usable reply for part %d of %d' % (n + 1, len(parts)))
+            continue
+        def at(i, end=False):
+            i = max(lo, min(int(i), hi - 1))
+            if end:
+                return lines[i + 1][0] if i + 1 < len(lines) else total
+            return lines[i][0]
+        for a in reply.get('ads', []) or []:
+            try:
+                first, last = int(a['first']), int(a['last'])
+                if last < first:
+                    continue
+                ads.append((at(first), at(last, end=True), str(a.get('kind') or 'ad')[:20], float(a.get('sure', 0.5))))
+            except (KeyError, TypeError, ValueError):
                 continue
-            ads.append((at(first), at(last, end=True), str(a.get('kind') or 'ad')[:20], float(a.get('sure', 0.5))))
-        except (KeyError, TypeError, ValueError):
-            continue
-    chapters = []
-    for c in reply.get('chapters', []) or []:
+        for c in reply.get('chapters', []) or []:
+            try:
+                t = at(c['line'])
+                # A later window's first line is only where we cut the transcript, not a topic change.
+                if n and t == lines[lo][0]:
+                    continue
+                chapters.append((t, str(c.get('title') or '').strip()[:120]))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if reply.get('summary'):
+            summaries.append(str(reply['summary']))
+    if failed == len(parts):
+        raise ValueError('no usable reply for any part of the episode')
+    kept = []
+    for t, title in sorted(set(chapters)):
+        # Overlapping windows can name the same topic twice, a few lines apart.
+        if title and not (len(parts) > 1 and kept and t - kept[-1][0] < 60):
+            kept.append((t, title))
+    summary = summaries[0] if summaries else ''
+    if len(summaries) > 1:
         try:
-            chapters.append((at(c['line']), str(c.get('title') or '').strip()[:120]))
-        except (KeyError, TypeError, ValueError):
-            continue
-    return ads, sorted(set(chapters)), str(reply.get('summary') or '')[:1200], 'model'
+            summary = chat(cfg, SUMMARY_PROMPT, '\n\n'.join(summaries))
+            summary = re.sub(r'<think>.*?</think>', '', summary, flags=re.S).strip()
+        except Exception as e:  # noqa: BLE001 - the first part's summary will do
+            log('summary failed', e)
+    return ads, kept, summary[:1200], 'model' if not failed else 'model, %d of %d parts unread' % (failed, len(parts))
 
 
 def plan(ads, total):
@@ -331,7 +419,7 @@ class AdFree:
             download(ep['u'], src)
             total = duration(src)
             if not lines:
-                lines = whisper_lines(self.cfg, src)
+                lines = whisper_lines(self.cfg, src, total)
             if not lines:
                 return self._save(eid, {'at': int(time.time()), 'f': 0, 'd': total, 'o': total, 'cuts': [], 'maybe': [], 'skip': [],
                                         'none': 'no transcript'})
