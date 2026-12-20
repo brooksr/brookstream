@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, 'server')
@@ -197,7 +198,36 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# News: two made-up outlets, served to the page as a server's /api/fetch would (demo.js).
+NEWS = {
+    'harbor-gazette': ('The Harbor Gazette', [
+        ('Fog horn returns to the north jetty after a 40-year silence', 'Volunteers rebuilt the diaphone from salvaged parts. It sounds twice a minute when visibility drops under a mile.', 2),
+        ('Ferry timetable shifts half an hour for the winter', 'The first crossing now leaves at 6:30. Bikes still ride free before 8.', 5),
+        ('Lighthouse open house draws record crowd', 'More than 900 visitors climbed the 114 steps on Saturday, and the gift shop ran out of postcards by noon.', 9),
+        ('Harbor council approves new kelp nursery', 'The nursery will sit off the breakwater and should be planted by spring.', 26),
+    ]),
+    'tidewater-science': ('Tidewater Science Notes', [
+        ('Why sound carries farther over water on cold nights', 'A layer of warm air above cold water bends sound back toward the surface, so a fog horn can be heard for miles.', 3),
+        ('Counting seabirds with a microphone', 'A cheap recorder and a classifier now tally night-flying petrels by their calls.', 14),
+        ('The slow science of shipwreck timber', 'Tree rings in a hull plank can date a wreck to within a year, and say where the oak grew.', 40),
+    ]),
+}
+
+
+def news():
+    for key, (name, items) in NEWS.items():
+        rows = ''.join(
+            '<item><title>%s</title><link>https://example.com/%s/%d</link><description>%s</description><pubDate>%s</pubDate></item>'
+            % (html.escape(t), key, i, html.escape(d), time.strftime('%a, %d %b %Y %H:%M:%S +0000', time.gmtime(NOW - hours * 3600)))
+            for i, (t, d, hours) in enumerate(items))
+        os.makedirs(os.path.join(OUT, 'news'), exist_ok=True)
+        with open(os.path.join(OUT, 'news', key + '.xml'), 'w', encoding='utf-8') as f:
+            f.write('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>%s</title><link>https://example.com/%s</link>%s</channel></rss>\n'
+                    % (html.escape(name), key, rows))
+
+
 def build(tmp):
+    news()
     pod = 'files/podcasts/'
     eps = {}
     for eid, parts in (('fog-season', FOG), ('keepers-log', LOG), ('two-stroke', ENGINES), ('tidekeeper-1', BOOK)):

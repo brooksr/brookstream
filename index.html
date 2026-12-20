@@ -1,176 +1,245 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#121316">
 <title>Brookstream</title>
 <style>
-body{margin:8vh auto;padding:0 6%;max-width:46rem;background:#102325;color:#f3f4e8;font:1rem/1.6 system-ui}
-h1{font:3rem Georgia;margin:0}video{width:100%;max-height:48vh;background:#071415;border-radius:16px}
-label,form{display:block;margin:1rem 0}input,button{max-width:100%;accent-color:#91dfca}
-button,input::file-selector-button{background:#a7ecd6;color:#132925;border:0;border-radius:20px;padding:.7rem 1rem;cursor:pointer}
-input[type=url]{width:65%;padding:.7rem;border:0;border-radius:6px}output{color:#a7ecd6}
-details{border-top:1px solid #41615c;padding:.8rem 0}summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
-details button{margin:.5rem .4rem .1rem 0}.episode{display:block;text-align:left;width:100%;border-radius:8px;background:#1b3737;color:inherit;font-size:1rem;overflow-wrap:anywhere}
-button:hover{filter:brightness(1.13)}small{color:#bed3cd}h2{font:1.6rem Georgia;margin:1.5rem 0 .4rem}
-input{box-sizing:border-box}#playing{overflow-wrap:anywhere}#notice{display:block;margin:1rem 0}
-#browse{margin:1rem 0 2rem}input[type=search]{width:100%;padding:.85rem 1rem;border-radius:10px;border:none;font-size:1rem}
-#latest{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.6rem;margin:1rem 0}
-#latest button{margin:0;padding:1rem;line-height:1.4}#latest small{display:block;margin-bottom:.3rem;color:#a7ecd6}
-.line{display:flex;gap:.5rem;align-items:center}.line>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
-.line button{margin:0}#queue li{margin:.5rem 0}#queue button,.line button+button,#review button,#matches button{background:#284946;color:#d8fff5}
-#review button,#matches button{display:block;text-align:left;width:100%;margin:.3rem 0;border-radius:8px}
-#review,#matches,#queue{max-height:15rem;overflow:auto}
-button:focus-visible,summary:focus-visible{outline:3px solid #ffe6a8}
-video{display:block;margin-top:.5rem}video[data-audio]{height:4rem}
+:root{--bg:#121316;--surface:#1d1f24;--surface2:#272a30;--on:#e3e2e6;--sub:#c4c6d0;--dim:#8f9099;--line:#44474e;--primary:#c3c8e6;--on-primary:#2b3046;
+  --tonal:#3d4152;--badge:#4b5165;--gold:#f5c518;--radius:12px;--bar:64px;--mini:68px;color-scheme:dark}
+@media (prefers-color-scheme:light){:root{--bg:#fbf8fd;--surface:#efedf3;--surface2:#e4e2e9;--on:#1b1b20;--sub:#45464f;--dim:#76767f;--line:#c6c5d0;
+  --primary:#4a5175;--on-primary:#fff;--tonal:#dde1f9;--badge:#dde1f9;color-scheme:light}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--on);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;
+  padding-bottom:calc(var(--bar) + env(safe-area-inset-bottom))}
+body.has-mini{padding-bottom:calc(var(--bar) + var(--mini) + env(safe-area-inset-bottom))}
+body.sheet-open{overflow:hidden}
+#app{max-width:760px;margin:0 auto}
+button,select,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;padding:0}
+a{color:var(--primary)}
+.i{width:24px;height:24px;fill:currentColor;flex:none}
+.i.tiny{width:16px;height:16px;vertical-align:-3px;margin-left:6px;color:var(--sub)}
+.i.gold{fill:var(--gold);width:20px;height:20px}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+/* bars */
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:10px 8px 6px 16px;background:var(--bg);min-height:60px}
+.bar h1{font-size:22px;font-weight:400;margin:0 0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .grow{flex:1}
+.mark{width:44px;height:44px;border-radius:12px;background:var(--surface2);display:grid;place-items:center}
+.ib{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--on)}
+.ib:hover{background:var(--surface)}
+.ib.on{color:var(--primary)}
+/* chips and segments */
+.seg{display:flex;justify-content:center;margin:4px 16px 10px}
+.seg button{padding:7px 0;width:130px;border:1px solid var(--line);font-weight:500}
+.seg button:first-child{border-radius:20px 0 0 20px}.seg button:last-child{border-radius:0 20px 20px 0;border-left:0}
+.seg [aria-pressed=true]{background:var(--tonal)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:4px 16px 10px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:none;font-weight:500;white-space:nowrap}
+.chip .i{width:20px;height:20px}
+.chip[aria-pressed=true]{background:var(--tonal);border-color:var(--tonal)}
+select.chip{appearance:none;padding-right:30px;background:url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23c4c6d0"><path d="M7 10l5 5 5-5z"/></svg>') no-repeat right 6px center/22px}
+select.chip option{background:var(--surface);color:var(--on)}
+/* lists */
+.section{font-size:16px;font-weight:600;margin:14px 16px 6px;display:flex;justify-content:space-between;align-items:baseline}
+.section.link{cursor:pointer}.section .more{font-size:13px;color:var(--primary);font-weight:500}
+.hint{color:var(--dim);font-size:13px;margin:12px 16px}
+.pad{padding:4px 16px 8px}
+.art{position:relative;overflow:hidden;background:var(--surface2);border-radius:8px;display:grid;place-items:center;flex:none;color:var(--dim);
+  font-size:11px;text-align:center;line-height:1.2}
+.art span{padding:6px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ep{display:flex;gap:14px;padding:12px 16px;cursor:pointer;align-items:flex-start}
+.ep:hover,.row:hover,.title-row:hover,.article:hover{background:var(--surface)}
+.ep-art{width:84px;height:84px}
+.ep .body{flex:1;min-width:0}
+.ep .t{font-size:17px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ep .meta{display:flex;align-items:center;gap:6px;font-size:13.5px;margin:3px 0 2px;color:var(--sub);min-width:0}
+.ep .meta b{color:var(--on);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.ep .when{margin-left:auto;white-space:nowrap;padding-left:6px}
+.ep .d{color:var(--sub);font-size:13.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ep.played .t,.ep.played .d{color:var(--dim)}
+.ep .done{color:var(--sub);align-self:center}
+.badge{font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;background:var(--badge);color:var(--on);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.bar-p{height:4px;border-radius:2px;background:var(--line);margin-top:7px;overflow:hidden}
+.bar-p i{display:block;height:100%;background:var(--primary)}
+.row{display:flex;align-items:center;gap:14px;padding:9px 16px;cursor:pointer}
+.row.now .t1{color:var(--primary)}
+.row .body{flex:1;min-width:0}
+.row-art{width:62px;height:62px}
+.row-art.small{width:44px;height:44px}
+.t1{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{color:var(--sub);font-size:13.5px;overflow:hidden;text-overflow:ellipsis}
+.row .sub{white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:16px 14px;padding:6px 16px 12px}
+.grid.shows{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+.card{text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0}
+.card .sq{width:100%;aspect-ratio:1;margin-bottom:6px}
+.card b{font-weight:500;font-size:14.5px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .sub{white-space:nowrap}
+.shelf{display:grid;grid-auto-flow:column;grid-auto-columns:140px;gap:14px;overflow-x:auto;padding:4px 16px 12px;scrollbar-width:thin}
+.empty{text-align:center;padding:40px 24px}
+.empty h2{font-weight:500;margin:0 0 8px}.empty p{color:var(--sub);margin:0 auto 20px;max-width:30rem}
+.empty .pill{margin:4px}
+.find{width:100%;height:48px;border-radius:24px;border:0;background:var(--surface2);padding:0 20px;font-size:16px;color:var(--on)}
+.find::placeholder{color:var(--dim)}
+/* detail screens */
+.hero{display:flex;gap:18px;padding:8px 16px 12px;align-items:center}
+.hero h2{font-size:24px;font-weight:400;margin:0 0 4px;line-height:1.2}
+.hero .pill{margin-top:12px}
+.big{width:140px;height:140px;border-radius:12px}
+.mid{width:116px;height:116px;border-radius:12px}
+.hero.small b{display:block;font-weight:600;margin-bottom:2px}
+.hero.small .badge{display:inline-block;margin-top:6px}
+.ep-title{font-size:24px;font-weight:400;margin:4px 16px 12px;line-height:1.25}.pad .ep-title{margin:8px 0 6px}
+.actions{display:flex;gap:10px;padding:4px 16px 8px;flex-wrap:wrap}
+.actions.col{flex-direction:column}
+.actions.text button{color:var(--on);padding:10px 6px;font-weight:500}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 22px;border-radius:23px;border:1px solid var(--dim);
+  font-weight:500;text-decoration:none;color:var(--on);background:none}
+.pill .i{width:20px;height:20px}
+.pill.filled{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.pill.wide{width:100%}
+.label{font-size:14px;font-weight:600;color:var(--sub);margin:16px 16px 4px}
+.desc{margin:6px 16px 10px;font-size:16px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+.desc.clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;color:var(--sub)}
+.note{margin:8px 16px;padding:12px 14px;border-radius:var(--radius);background:var(--surface);color:var(--sub);font-size:14px}
+.part{display:flex;gap:16px;align-items:center;padding:10px 16px;cursor:pointer}
+.part:hover{background:var(--surface)}.part.now{color:var(--primary)}
+.part .n{width:22px;color:var(--sub);text-align:center}
+.plain{margin:4px 16px;padding-left:20px;color:var(--sub)}
+/* news */
+.article{display:flex;gap:14px;padding:12px 16px;text-decoration:none;color:var(--on)}
+.article .body{flex:1;min-width:0}
+.article .src{color:var(--sub);font-size:13px;font-weight:500}
+.article .t{font-size:16.5px;font-weight:600;line-height:1.35;margin:2px 0}
+.article .d{color:var(--sub);font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.thumb{width:92px;height:92px;align-self:center}
+/* watch */
+.title-row{display:flex;gap:14px;padding:10px 16px;cursor:pointer}
+.poster{width:76px;height:114px;border-radius:6px}
+.title-row .t1{font-weight:600;white-space:normal}
+.title-row .sub{font-size:13.5px}
+.rating{display:flex;align-items:center;gap:4px;font-size:14px;color:var(--sub);margin:4px 0}
+.rating b{color:var(--on);font-size:16px}
+.svcs{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.svc{font-size:11.5px;font-weight:700;border-radius:4px;padding:4px 6px;white-space:nowrap}
+.banner{position:relative;height:220px;overflow:hidden;background:var(--surface2)}
+.banner::before{content:"";position:absolute;inset:-20px;background:var(--img) center/cover;filter:blur(18px) brightness(.6)}
+.banner img{position:relative;display:block;height:100%;margin:0 auto;box-shadow:0 6px 30px #0008}
+/* tabs, mini player, sheet */
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;background:var(--surface);height:calc(var(--bar) + env(safe-area-inset-bottom));
+  padding-bottom:env(safe-area-inset-bottom)}
+#tabs button{flex:1;max-width:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12.5px;font-weight:500;color:var(--sub)}
+#tabs .pillicon{width:64px;height:32px;border-radius:16px;display:grid;place-items:center}
+#tabs [aria-current]{color:var(--on)}
+#tabs [aria-current] .pillicon{background:var(--tonal)}
+#mini{position:fixed;left:0;right:0;bottom:calc(var(--bar) + env(safe-area-inset-bottom));z-index:20;height:var(--mini);background:var(--surface2);display:flex;align-items:center;
+  gap:12px;padding:0 8px 0 14px;cursor:pointer}
+#mini{padding-left:max(14px,calc(50% - 366px));padding-right:max(8px,calc(50% - 372px))}
+#mini-art .art{width:46px;height:46px;border-radius:6px}
+#mini .body{flex:1;min-width:0}
+#mini-t{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini-s{font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini-track{position:absolute;left:0;right:0;top:0;height:2px;background:var(--line)}
+#mini-bar{height:100%;background:var(--primary);width:0}
+#sheet{position:fixed;inset:0;z-index:30;background:var(--bg);overflow-y:auto;overscroll-behavior:contain}
+#sheet .inner{max-width:640px;margin:0 auto;padding:6px 16px 40px}
+#stage{margin:6px 0 14px;display:grid;place-items:center}
+#big-art .art{width:min(78vw,340px);aspect-ratio:1;height:auto;border-radius:16px;font-size:15px}
+#media{display:none;width:100%;max-height:56vh;border-radius:12px;background:#000}
+#stage.video #media{display:block}#stage.video #big-art{display:none}
+#big-t{font-size:21px;margin:0;line-height:1.3}
+#big-s{color:var(--sub);cursor:pointer;margin:2px 0 6px}
+#adnote{display:inline-block;margin:4px 0}
+#seek{width:100%;accent-color:var(--primary);margin:14px 0 0}
+#times{display:flex;justify-content:space-between;color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
+#live{color:#ff8a80;font-weight:700;letter-spacing:.08em;font-size:13px;margin-top:14px}
+.controls{display:flex;align-items:center;justify-content:space-between;margin:10px 0}
+.controls .big-play{width:72px;height:72px;border-radius:24px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center}
+.controls .big-play .i{width:36px;height:36px}
+#speed{min-width:52px;height:40px;border-radius:20px;font-weight:600;border:1px solid var(--line)}
+.skiprow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;min-height:46px}
+.mirror .i{transform:scaleX(-1)}
+.ib .n{position:absolute;font-size:9px;font-weight:700;margin-top:2px}
+.ib{position:relative}
+.panel{margin-top:18px}
+.panel h3{font-size:14px;color:var(--sub);margin:0 0 6px;font-weight:600}
+.line{display:flex;gap:12px;width:100%;text-align:left;padding:7px 8px;border-radius:8px;line-height:1.45}
+.line:hover{background:var(--surface)}
+.line .at{color:var(--dim);font-variant-numeric:tabular-nums;flex:none;width:52px}
+.line.on{background:var(--surface2)}
+#lines{max-height:50vh;overflow-y:auto;position:relative}
+#transcript .find{height:40px;margin-bottom:6px}
+label.check{display:flex;gap:8px;align-items:center;margin:8px 0;color:var(--sub)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--bar) + var(--mini) + 16px + env(safe-area-inset-bottom));z-index:40;background:var(--on);color:var(--bg);
+  padding:12px 18px;border-radius:8px;max-width:min(92vw,560px);font-size:14px;box-shadow:0 4px 16px #0006}
+dialog{border:0;border-radius:24px;background:var(--surface);color:var(--on);padding:8px 0;width:min(92vw,420px)}
+dialog::backdrop{background:#0009}
+.menu{display:flex;flex-direction:column}
+.menu>button,.menu>a{text-align:left;padding:14px 22px;font-size:16px;text-decoration:none;color:var(--on)}
+.menu>button:hover,.menu>a:hover{background:var(--surface2)}
+.menu .muted{color:var(--sub)}
+.menu.pad{padding:12px 20px;gap:10px}.menu h2{margin:4px 0;font-weight:400}
+#demoNote{margin:0 16px 8px;padding:12px 14px;border-radius:var(--radius);background:var(--tonal);font-size:14px;line-height:1.5}
+@media (min-width:900px){.ep-art{width:96px;height:96px}}
 </style>
-<h1>Brookstream</h1>
-<p>Podcasts, live radio and video with sponsor controls</p>
-<label>Local media <input id="file" type="file" accept="audio/*,video/*" multiple></label>
-<form id="direct"><input id="url" type="url" required placeholder="Audio, radio or video URL" aria-label="Media URL"> <button>Load link</button></form>
-<div id="playing"></div>
-<video controls playsinline preload="metadata"></video>
-<section id="upnext" hidden><h2>Up next</h2><ol id="queue"></ol></section>
-<h2>Sponsor controls</h2>
-<small>Choose a file for this exact recording. You can preview each break or undo a skip.</small>
-<label>Skip file or timed transcript <input id="side" type="file" accept=".json" disabled></label>
-<label><input id="auto" type="checkbox"> Automatically skip confirmed breaks</label>
-<output aria-live="polite"></output> <button id="jump" hidden>Skip break</button>
-<button id="undo" hidden>Undo skip</button>
-<div id="review"></div>
-<section id="transcript" hidden><h2>Transcript</h2>
-<input type="search" id="find" placeholder="Find a passage" aria-label="Search this transcript">
-<div id="matches"></div></section>
-<h2>Podcasts</h2>
-<form id="subscribe"><input id="feed" type="url" required placeholder="Podcast RSS or Atom URL" aria-label="Feed URL"> <button>Subscribe</button></form>
-<label>Import feed <input id="xml" type="file" accept=".xml,.rss,.atom"></label>
-<small>Show links and playback positions stay in this browser. Subscribe or refresh to contact a publisher.</small>
-<output id="notice" aria-live="polite"></output>
-<section id="browse" hidden>
-  <h2>Latest episodes</h2>
-  <input id="search" type="search" aria-label="Search podcasts" placeholder="Filter by show or episode">
-  <div id="latest"></div>
-  <button id="more" hidden>Show more</button>
-  <h2>Subscriptions</h2>
+<body>
+<div id="app"><main id="view"></main></div>
+
+<div id="mini" hidden>
+  <div id="mini-track"><div id="mini-bar"></div></div>
+  <div id="mini-art"></div>
+  <div class="body"><div id="mini-t"></div><div id="mini-s"></div></div>
+  <button class="ib playpause" aria-label="Play"></button>
+</div>
+<nav id="tabs" aria-label="Sections"></nav>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="menu"></dialog>
+<input id="file" type="file" accept="audio/*,video/*" multiple hidden>
+<input id="xml" type="file" accept=".xml,.rss,.atom" hidden>
+
+<section id="sheet" hidden aria-label="Player">
+  <div class="inner">
+    <div class="bar" style="padding-left:0"><button class="ib" id="collapse" aria-label="Close the player"><svg class="i" viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg></button><span class="grow"></span></div>
+    <div id="stage"><div id="big-art"></div><video id="media" playsinline preload="metadata"></video></div>
+    <h2 id="big-t"></h2>
+    <div id="big-s"></div>
+    <span id="adnote" class="badge" hidden></span>
+    <input id="seek" type="range" min="0" step="1" value="0" aria-label="Position">
+    <div id="times"><span id="t-now"></span><span id="t-left"></span></div>
+    <div id="live" hidden>● LIVE</div>
+    <div class="controls">
+      <button id="speed" aria-label="Playback speed">1×</button>
+      <button class="ib" id="back10" aria-label="Back 10 seconds"><svg class="i" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg><span class="n">10</span></button>
+      <button class="big-play playpause" aria-label="Play"></button>
+      <button class="ib mirror" id="fwd30" aria-label="Forward 30 seconds"><svg class="i" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg><span class="n" style="transform:none">30</span></button>
+      <button class="ib" id="sleep" aria-label="Sleep timer"><svg class="i" viewBox="0 0 24 24"><path d="M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z"/></svg></button>
+    </div>
+    <div class="skiprow">
+      <button id="skip" class="pill filled" hidden>Skip break</button>
+      <button id="undo" class="pill" hidden>Undo skip</button>
+      <button id="nexttrack" class="pill" aria-label="Next">Next <svg class="i" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+    </div>
+    <div class="panel" id="side-box" hidden>
+      <h3>Sponsor skips for this file</h3>
+      <label class="check">Skip file or timed transcript <input id="side" type="file" accept=".json"></label>
+      <label class="check"><input id="auto" type="checkbox"> Skip confirmed breaks on their own</label>
+    </div>
+    <div class="panel" id="upnext" hidden><h3>Up next</h3><div id="queue"></div></div>
+    <div class="panel" id="chapters-box" hidden><h3>Chapters</h3><div id="chapters"></div></div>
+    <div class="panel" id="transcript" hidden><h3>Transcript</h3>
+      <input id="find" class="find" type="search" placeholder="Find a passage" aria-label="Search this transcript">
+      <div id="lines"></div></div>
+  </div>
 </section>
-<section id="shelf"></section>
+
 <script src="detector.js"></script>
 <script src="ranges.js"></script>
-<script>
-const el = s => document.querySelector(s)
-const media = el('video'), side = el('#side'), statusLine = el('output'), jump = el('#jump')
-let ranges = [], generation = 0, local, lines=[], previousTime=0
-function clock(seconds){
-  return Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0')
-}
-function seekTo(t){
-  el('#auto').checked=false
-  media.currentTime=t
-}
-function showLines(){
-  const q=el('#find').value.trim().toLowerCase()
-  const hits=lines.filter(row=>row[1].toLowerCase().includes(q))
-  const box=el('#matches')
-  box.replaceChildren()
-  if (!hits.length) box.textContent='No matching passages.'
-  let offset=0
-  function next(){
-    more.remove()
-    for(const [t,text] of hits.slice(offset,offset+30))
-      box.append(button(clock(t)+' · '+text,()=>seekTo(t)))
-    offset+=30
-    if(offset<hits.length)box.append(more)
-  }
-  const more=button('More passages',next)
-  next()
-}
-el('#find').oninput=showLines
-function showBreaks(){
-  el('#review').replaceChildren()
-  for(const r of ranges){
-    const label=(r.optional?'Suggested':'Confirmed')+' · '+clock(r.start)+' – '+clock(r.end)+' · Preview'
-    el('#review').append(button(label,()=>seekTo(r.start)))
-  }
-  el('#transcript').hidden=!lines.length
-  if(lines.length)showLines()
-}
-function clearBreaks(){
-  generation++
-  ranges = []
-  lines = []
-  el('#find').value=''
-  el('#matches').replaceChildren()
-  el('#undo').hidden=true
-  showBreaks()
-  jump.hidden = true
-  el('#auto').checked = false
-  statusLine.textContent = ''
-}
-function loadMedia(src,episode=null){
-  rememberTime()
-  current=episode
-  el('#playing').textContent=episode?.title || (src instanceof File ? src.name : 'Direct stream')
-  clearBreaks()
-  side.disabled = true
-  side.value = ''
-  if (local) URL.revokeObjectURL(local)
-  local = src instanceof File ? URL.createObjectURL(src) : null
-  media.removeAttribute("data-audio")
-  media.src = local || src
-}
-el('#file').onchange = e => {
-  const [first,...rest]=e.target.files
-  if(first)loadMedia(first)
-  for(const file of rest) enqueue({title:file.name,file})
-  e.target.value=''
-}
-el('#direct').onsubmit = e => {
-  e.preventDefault()
-  const url = new URL(el('#url').value)
-  if(webLink(url.href)) loadMedia(url.href)
-  else statusLine.textContent = 'Use an HTTP or HTTPS media link.'
-}
-media.onloadedmetadata = () => {
-  side.disabled = !Number.isFinite(media.duration)
-  media.toggleAttribute('data-audio',media.videoWidth===0)
-}
-media.onerror = () => {clearBreaks(); side.disabled = true; statusLine.textContent = 'Unable to play this media.'}
-side.onchange = async () => {
-  clearBreaks()
-  const request = generation, file = side.files[0]
-  if (!file) return
-  try {
-    const text = await file.text()
-    if(request !== generation) return
-    const data=JSON.parse(text)
-    ranges = readRanges(Array.isArray(data?.lines) ? {maybe:suggest(data.lines,media.duration)} : data,media.duration)
-    lines=Array.isArray(data.lines)?data.lines:[]
-    showBreaks()
-    statusLine.textContent = ranges.length + (lines.length ? ' suggested · manual only' : ' breaks loaded.')
-    update()
-  } catch(e) { if(request === generation) statusLine.textContent = e.message }
-}
-function skip(to){
-  previousTime=media.currentTime
-  el('#undo').hidden=false
-  media.currentTime=to
-}
-el('#undo').onclick=()=>{
-  seekTo(previousTime)
-  el('#undo').hidden=true
-}
-function update(){
-  const step = action(ranges,media.currentTime,el('#auto').checked)
-  jump.hidden = !step
-  if(step && step.automatic && !media.paused && !media.seeking) skip(step.to)
-}
-jump.onclick = () => {
-  const step = action(ranges,media.currentTime,false)
-  if(step) skip(step.to)
-}
-media.ontimeupdate = media.onplay = el('#auto').onchange = update
-</script>
-
-<script src="library.js"></script>
+<script src="feeds.js"></script>
 <script src="demo.js"></script>
-<script src="hub.js"></script>
+<script src="app.js"></script>

@@ -4,7 +4,8 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY server/brookstream_server ./brookstream_server
-COPY index.html library.js ranges.js detector.js hub.js demo.js ./web/
+COPY index.html app.js feeds.js ranges.js detector.js demo.js ./web/
+COPY android/core/src/main/assets/audiobooks.json android/core/src/main/assets/news.json ./web/android/core/src/main/assets/
 RUN useradd --system --uid 10001 brookstream && mkdir /data && chown brookstream /data
 USER brookstream
 ENV BROOKSTREAM_DATA=/data BROOKSTREAM_WEB=/app/web PYTHONUNBUFFERED=1

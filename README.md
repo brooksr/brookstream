@@ -2,7 +2,7 @@
 
 **Your media. Your server. Your rules.**
 
-**[Try the demo](https://brooksr.github.io/brookstream/?demo)**: the browser player with a pretend server, in your browser, nothing to install. Play an episode with its ads cut out, read along with its transcript, and browse a Watch list and a small movie library (all fictional).
+**[Try the demo](https://brooksr.github.io/brookstream/?demo)**: the browser player with a pretend server, in your browser, nothing to install. Play an episode with its ads cut out and read along with its transcript, then try the LibriVox shelves, live radio, the news and a Watch list (the shows, news and titles from "your server" are fictional).
 
 Brookstream is a self-hosted personal media hub for listening and watching. It covers podcasts without the ads, public-domain audiobooks, live radio, RSS news without an algorithm, and a watch list of what's on your streaming services. It comes as an Android app and a browser player. A server you run at home can do the heavy work ahead of time (ad removal, transcripts, chapters), so your phone doesn't, with local AI models and no need for a paid cloud service.
 
@@ -12,17 +12,30 @@ Brookstream is a self-hosted personal media hub for listening and watching. It c
 
 > **Status:** early. The Android app is in daily use by its author and now public. The self-hosted server is new: it syncs your shows and progress, makes ad-free copies, serves your own media and the Watch list, and hosts the browser player. Expect rough edges, and see the [roadmap](ROADMAP.md).
 
+<p>
+<img src="docs/screenshots/1-shows.jpg" width="200" alt="Shows: the latest episodes from your shows">
+<img src="docs/screenshots/2-episode.jpg" width="200" alt="An episode">
+<img src="docs/screenshots/3-books.jpg" width="200" alt="Books: LibriVox shelves and what you're listening to">
+<img src="docs/screenshots/4-book.jpg" width="200" alt="An audiobook and its chapters">
+<img src="docs/screenshots/5-music.jpg" width="200" alt="Music: radio stations, favorites and recent">
+<img src="docs/screenshots/6-news.jpg" width="200" alt="News: your feeds, newest first">
+<img src="docs/screenshots/7-watch.jpg" width="200" alt="Watch: what's on your services, with IMDb ratings">
+<img src="docs/screenshots/8-title.jpg" width="200" alt="A title: where to watch it">
+</p>
+
+The Android app. The browser player has the same tabs and screens.
+
 ## What's in it
 
 | | Android app | Browser player |
 |---|---|---|
-| **Podcasts** | Subscribe from Apple's directory or any RSS/Atom feed, OPML import and export, top charts and "for you" picks, queue, speed, sleep timer, chapters and transcripts; episodes saved for offline (with a server) | Subscribe by feed URL or file, queue, resume; your server's shows and progress, and subscribing through it (it reads the feed, and the phone gets the show) |
-| **Ad-free listening** | Plays your server's ad-free copy when there is one, with its chapters, summary and transcript; offers to skip likely sponsor reads, and skips the ones the server found behind a record needle's lift and drop (Settings can turn the sound off) | Your server's ad-free copies and transcripts; skip files suggest or skip breaks |
-| **Audiobooks** | LibriVox's public-domain recordings, ready to play; your own books from your server | Your server's books; local files |
-| **Radio** | Radio Browser, Radio Garden and SomaFM; favorites, nearby stations; relaxing sounds and noise | Direct stream links |
-| **News** | Your RSS feeds by category, newest first, no ranking | |
+| **Podcasts** | Subscribe from Apple's directory or any RSS/Atom feed, OPML import and export, top charts and "for you" picks, queue, speed, sleep timer, chapters and transcripts; episodes saved for offline (with a server) | Apple's directory and top charts, any feed URL or file, Up next, speed, sleep timer, chapters; your server's shows and progress, and subscribing through it (it reads the feed, and the phone gets the show) |
+| **Ad-free listening** | Plays your server's ad-free copy when there is one, with its chapters, summary and transcript; offers to skip likely sponsor reads, and skips the ones the server found behind a record needle's lift and drop (Settings can turn the sound off) | Your server's ad-free copies, with the transcript following along, offered skips and the same needle sound; skip files for local recordings |
+| **Audiobooks** | LibriVox's public-domain recordings, ready to play; your own books from your server | The same LibriVox shelves and search, parts in order with your place kept; your server's books |
+| **Radio** | Radio Browser, Radio Garden and SomaFM; favorites, nearby stations; relaxing sounds and noise | SomaFM and Radio Browser by genre and search, favorites and recent; any stream link |
+| **News** | Your RSS feeds by category, newest first, no ranking | The same; most sites block browsers from reading their feeds, so your server reads those for it |
 | **Music** | Your server's albums, shuffle | Your server's albums |
-| **Watch** | What's on your streaming services, with IMDb ratings and awards (needs a server with a TMDB key); your own movies and shows from your server | The same list, searchable, and your server's movies and shows played in the page; video links and local files |
+| **Watch** | What's on your streaming services, with IMDb ratings and awards (needs a server with a TMDB key); your own movies and shows from your server | The same list, filters and title pages, and your server's movies and shows played in the page; video links and local files |
 | **Elsewhere** | Android Auto, "Play … on Brookstream" through the phone's assistant | Works from disk, no install |
 
 ## Get started
@@ -57,7 +70,9 @@ cd brookstream
 python3 -m http.server 8765 --bind 127.0.0.1    # or: npm run serve
 ```
 
-Open <http://127.0.0.1:8765>. You can also open `index.html` directly from disk. A fixed local origin like the one above keeps your library in one place, because browsers store data per origin.
+Open <http://127.0.0.1:8765>. A fixed local origin like this keeps your library in one place, because browsers store data per origin. Your Brookstream server also serves the page at its own address, and that copy connects to it on its own; from anywhere else, connect through the menu (⋮ → Connect your server).
+
+Many publishers don't let a browser read their feeds (no CORS header). On its own the page tells you when that happens; connected to your server, the server reads them instead.
 
 | Feature | How |
 |---|---|
@@ -123,7 +138,8 @@ Then, in the app, open **Settings → Server**, enter `http://<server address>:8
 - **Browser player:**
   - There is no backend, no analytics and no third-party script. The page talks only to the feed and media hosts you choose.
   - Feed requests are sent without cookies and without a referrer.
-  - Your library (show titles, feed and episode URLs, positions) is stored in this browser's `localStorage` under `brookstream.library.v1`. Private or tokenized feed URLs are stored there too, so avoid adding them on shared devices. **Remove** clears a show and its positions.
+  - Your shows, places, favorite stations, news sources and Watch list are stored in this browser's `localStorage` under `brookstream.*` keys. Private or tokenized feed URLs are stored there too, so avoid adding them on shared devices.
+  - Searching asks Apple's podcast directory, the Internet Archive (LibriVox) or Radio Browser, as the app does.
   - Local files are played through a temporary object URL and never uploaded.
 - **Ad-free copies** are made for you on your own server and never redistributed.
 
@@ -132,9 +148,10 @@ Then, in the app, open **Settings → Server**, enter `http://<server address>:8
 ```
 android/            The Android app: core/ (the whole app, as a library) and app/ (the public build)
 server/             The self-hosted server (Python, standard library only); compose.yaml runs it
-index.html          Browser player: page, styles and player wiring
-library.js          Browser player: feed parsing, subscriptions and resume (localStorage)
-hub.js              Browser player: your server's shows, ad-free copies, library and progress, when served by it
+index.html          Browser player: the page and its styles
+app.js              Browser player: the app's tabs and screens, the player, and your server when connected
+feeds.js            Browser player: podcast and news feeds, and the server's episode ids
+docs/screenshots/   The README's screenshots
 demo.js, demo/      The demo (index.html?demo): a pretend server from static files; demo/make.py makes them
 ranges.js           Skip-file validation and the skip decision (pure, tested)
 detector.js         Conservative transcript-based sponsor suggestions (pure, tested)

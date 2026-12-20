@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from brookstream_server import catalog
@@ -158,6 +159,15 @@ class HttpTest(unittest.TestCase):
             {'feed': FEED_URL}, {'feed': 'https://example.com/other.xml', 'title': 'Other'}]}})
         self.assertEqual([s['feed'] for s in self.server.shows()], [FEED_URL, 'https://example.com/other.xml'])   # once each
         self.assertTrue(self.server.wake.is_set())
+
+    def test_fetch_for_the_browser_needs_the_token_and_a_public_address(self):
+        self.assertEqual(self.call('/api/fetch?url=https://example.com/feed.xml', token='')[0], 401)
+        for url in ('http://127.0.0.1:1/x', 'http://192.168.1.5/feed', 'file:///etc/passwd', 'http://localhost/'):
+            code, body, _ = self.call('/api/fetch?url=' + urllib.parse.quote(url, safe=''))
+            self.assertEqual(code, 400, url)
+        from brookstream_server import app as app_mod
+        with self.assertRaises(ValueError):          # a redirect into this network isn't followed
+            app_mod._PublicRedirects().redirect_request(None, None, 302, '', {}, 'http://10.0.0.1/')
 
     def test_files_ranges_and_traversal(self):
         os.makedirs(os.path.join(self.server.public, 'podcasts'), exist_ok=True)

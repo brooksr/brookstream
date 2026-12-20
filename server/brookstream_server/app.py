@@ -5,6 +5,8 @@
   PUT  /api/records/<key>        body {"data": {...}, "summary": "..."}
   POST /api/refresh              re-read the feeds (and rescan the media folders) now
   GET  /api/backup               the server's state as .tar.gz (see backup.py)
+  GET  /api/fetch?url=           a public feed or directory page, for the browser player (publishers that send no
+                                 CORS header); never an address on this network
   GET  /files/<path>             what the server publishes (podcasts/…, watch/…), with byte ranges
   GET  /media/…                  your own books, music and video (media.py), when folders are set
   GET  /                         the browser player
@@ -13,13 +15,17 @@ With a token set, /api/ (except ping) needs "Authorization: Bearer <token>". Fil
 reach the server: keep it on your home network or behind a VPN.
 """
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
 import posixpath
+import re
+import socket
 import threading
 import time
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, adfree, backup, catalog, media, watch
@@ -27,10 +33,39 @@ from . import addons as addons_mod
 from .store import Store
 
 MAX_BODY = 8 * 1024 * 1024
+FETCH_MAX = catalog.MAX_FEED
+
+
+def public_url(url):
+    """Raises ValueError unless [url] is http(s) and every address its host has is a public one."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ('http', 'https') or not parts.hostname:
+        raise ValueError('only http and https addresses')
+    try:
+        infos = socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == 'https' else 80))
+    except socket.gaierror:
+        raise ValueError('unknown host') from None
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split('%')[0])
+        if not ip.is_global:
+            raise ValueError('not a public address')
+
+
+class _PublicRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to another public address."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+PUBLIC_OPENER = urllib.request.build_opener(_PublicRedirects)
 
 
 class Server:
-    WEB_FILES = ('index.html', 'library.js', 'ranges.js', 'detector.js', 'hub.js', 'demo.js')
+    # The browser player: its page, scripts, and the app's starter lists (audiobooks, news feeds), at the same paths
+    # as in the repository so the page works unchanged from a server, GitHub Pages or a plain folder.
+    WEB_FILES = ('index.html', 'app.js', 'feeds.js', 'ranges.js', 'detector.js', 'demo.js',
+                 'android/core/src/main/assets/audiobooks.json', 'android/core/src/main/assets/news.json')
 
     def __init__(self, data, token='', refresh_minutes=30, fetcher=catalog.fetch, env=None, web=None, addons=None):
         env = os.environ if env is None else env
@@ -52,7 +87,7 @@ class Server:
         self.web = web or env.get('BROOKSTREAM_WEB') or (here if os.path.isfile(os.path.join(here, 'index.html')) else '')
 
     def features(self):
-        out = ['records', 'podcasts', 'subscriptions', 'backup']
+        out = ['records', 'podcasts', 'subscriptions', 'backup', 'fetch']
         if self.adfree.cfg.enabled:
             out.append('adfree')
         if self.watch.enabled:
@@ -186,6 +221,8 @@ class Server:
                     return self.send_json(401, {'error': 'missing or wrong token'})
                 if path.startswith('/api/records/'):
                     return self.record(path[len('/api/records/'):])
+                if path == '/api/fetch' and self.command in ('GET', 'HEAD'):
+                    return self.fetch_for_browser(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('url', [''])[0])
                 if path == '/api/refresh' and self.command == 'POST':
                     server.wake.set()
                     return self.send_json(202, {'ok': True})
@@ -251,6 +288,32 @@ class Server:
                         got = fn(base, rest[len(prefix):])
                         return self.send_json(200, got) if got is not None else self.send_json(404, {'error': 'not found'})
                 return self.send_json(404, {'error': 'not found'})
+
+            def fetch_for_browser(self, url):
+                """A feed or directory page the browser player can't read itself (no CORS), fetched here: public
+                http(s) addresses only (not this network's), text, JSON or XML, as large as a feed the catalogue reads."""
+                try:
+                    public_url(url)
+                    req = urllib.request.Request(url, headers={'User-Agent': catalog.UA, 'Accept': '*/*'})
+                    with PUBLIC_OPENER.open(req, timeout=20) as r:
+                        kind = r.headers.get('Content-Type', 'application/octet-stream')
+                        if not re.search(r'xml|json|text|rss|atom', kind, re.I):
+                            return self.send_json(415, {'error': 'not a feed: ' + kind})
+                        body = r.read(FETCH_MAX + 1)
+                except ValueError as e:
+                    return self.send_json(400, {'error': str(e)})
+                except Exception as e:     # noqa: BLE001 - the remote side's failure, reported to the browser
+                    return self.send_json(502, {'error': str(e)[:200]})
+                if len(body) > FETCH_MAX:
+                    return self.send_json(413, {'error': 'too large'})
+                self.send_response(200)
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(body)
 
             def file(self, full, root, cache='no-cache'):
                 """Sends a file, with byte ranges. [root]: it must be inside this folder (None: already checked)."""

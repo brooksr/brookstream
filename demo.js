@@ -13,13 +13,22 @@
   const media = {'books.json': 'books.json', 'music/albums': 'albums.json', 'video/library': 'video-library.json'}
   const records = key => 'brookstream.demo.' + key
 
-  window.hubDemo = {url: path => root + path.replace(/^\//, '').replace(/[?#].*$/, '')}
+  const news = [['harbor-gazette', 'The Harbor Gazette', 'Local'], ['tidewater-science', 'Tidewater Science Notes', 'Science']]
+  window.hubDemo = {
+    url: path => root + path.replace(/^\//, '').replace(/[?#].*$/, ''),
+    news: news.map(([key, name, category]) => ({name, category, url: 'https://example.com/' + key + '.xml'})),
+  }
   window.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href)
     if (url.origin !== location.origin) return real(input, init)
     const path = url.pathname
     if (path === '/api/ping')
-      return json({name: 'brookstream', version: 'demo', features: ['records', 'podcasts', 'adfree', 'media', 'watch']})
+      return json({name: 'brookstream', version: 'demo', features: ['records', 'podcasts', 'adfree', 'media', 'watch', 'fetch']})
+    if (path === '/api/fetch') {
+      // The demo's "server" reads only its own made-up news feeds.
+      const hit = news.find(([key]) => url.searchParams.get('url') === 'https://example.com/' + key + '.xml')
+      return hit ? real(root + 'news/' + hit[0] + '.xml') : json({error: 'not in the demo'}, 502)
+    }
     if (path.startsWith('/api/records/')) {
       const key = path.slice('/api/records/'.length)
       if ((init.method || 'GET') === 'PUT') {
@@ -44,13 +53,16 @@
   }
 
   addEventListener('DOMContentLoaded', () => {
+    if (sessionStorage.getItem('brookstream.demoNote')) return
     const note = document.createElement('p')
     note.id = 'demoNote'
-    note.style.cssText = 'background:#1b3737;border-radius:8px;padding:.8rem 1rem'
-    note.innerHTML = '<strong>Demo.</strong> The shows, movies and titles from "your server" here are made up and served from ' +
-      'static files (the host\u2019s voice is the author\u2019s, cloned; the ad\u2019s is synthetic). Play <em>Fog Season</em> (under Latest episodes) to hear an ad-free copy: an inserted ad ' +
-      'and a sponsor read are gone, a promo is offered as a skip, and the transcript follows along. Then try Watch, ' +
-      'Movies and Shows under "Your server". <a style="color:#a7ecd6" href="https://github.com/brooksr/brookstream#get-started">Run your own</a>.'
-    document.querySelector('h1').after(note)
+    note.innerHTML = '<strong>Demo.</strong> Everything from \u201cyour server\u201d here is made up and served from static files ' +
+      '(the host\u2019s voice is the author\u2019s, cloned; the ad\u2019s is synthetic). Play <em>Fog Season</em> to hear an ad-free copy: ' +
+      'an inserted ad and a sponsor read are gone, a promo is offered as a skip, and the transcript follows along. Then look around Books, ' +
+      'Music, News and Watch. <a href="https://github.com/brooksr/brookstream#get-started">Run your own</a> \u00b7 '
+    const close = Object.assign(document.createElement('a'), {href: '#', textContent: 'Hide'})
+    close.onclick = e => { e.preventDefault(); note.remove(); sessionStorage.setItem('brookstream.demoNote', '1') }
+    note.append(close)
+    document.querySelector('#view').before(note)
   })
 })()

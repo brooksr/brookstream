@@ -166,11 +166,12 @@ cache/, media-cache.json, media-art/   made again when deleted (cache/adfree-wor
 
 | Request | |
 |---|---|
-| `GET /api/ping` | `{"name": "brookstream", "version", "features"}`, no token needed. Features: `records`, `podcasts`, `subscriptions`, `backup`, and when set up `adfree`, `media`, `watch`, `web` |
+| `GET /api/ping` | `{"name": "brookstream", "version", "features"}`, no token needed. Features: `records`, `podcasts`, `subscriptions`, `backup`, `fetch`, and when set up `adfree`, `media`, `watch`, `web` |
 | `GET /api/records/<key>` | `{"data": {...}, "summary", "at"}`, or 404 when there's none yet |
 | `PUT /api/records/<key>` | Body `{"data": {...}, "summary": "..."}` |
 | `POST /api/refresh` | Read the feeds and rescan the media folders now |
 | `GET /api/backup` | The state as `.tar.gz` |
+| `GET /api/fetch?url=` | A feed or directory page the browser player can't read itself (the publisher sends no CORS header): public http(s) addresses only, never one on your network, even after a redirect; text, XML or JSON, up to 20 MB |
 | `GET /files/<path>` | Published files, with byte ranges |
 | `GET /media/books.json`, `/media/music/albums?q=`, `/media/music/album/<id>`, `/media/music/shuffle?n=`, `/media/video/library`, `/media/video/library/<id>`, `/media/watch/search?q=` | Your media, in the formats in [android/README.md](../android/README.md#server-apis-for-implementers) |
 | `GET /` | The browser player |

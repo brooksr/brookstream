@@ -9,7 +9,7 @@ Brookstream is becoming a self-hosted personal media hub: podcasts without ads, 
 - [x] In-app setup for a server address and token (Settings → Server; the token is kept encrypted)
 - [x] OPML import and export (Settings → Your shows)
 - [x] CI builds the APK
-- [ ] Screenshots with a synthetic library
+- [x] Screenshots (README), with public shows and books only
 
 ## 2. The server (`server/`, Docker Compose)
 
@@ -42,6 +42,7 @@ Processed episodes stay on your server: Brookstream never redistributes modified
 - [x] Served by the server at its own address: its shows, ad-free copies with their transcripts, your books and music, and progress kept in step with the phone
 - [x] Watch and your video library in the browser (search, your services, what's in your library, play in the page)
 - [x] Subscribing from the browser: the server follows the feed (so publishers that block browsers work too), and the phone gets it
+- [x] Laid out like the app: the same five tabs (Shows, Books, Music, News, Watch), screens, mini player and full player; Apple's directory, LibriVox, SomaFM and Radio Browser work with no server, and the server reads the feeds that block browsers (`/api/fetch`)
 
 ## Later
 
