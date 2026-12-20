@@ -230,7 +230,7 @@ fun rememberPlaying(c: MediaController?): Playing? {
 }
 
 private val SPEEDS = listOf(1f, 1.2f, 1.5f, 1.75f, 2f, 0.8f)
-private val CATEGORIES = listOf("News & Politics", "Ideas & Culture", "Science", "History & Legends", "Mysteries & UFOs", "Tech",
+private val CATEGORIES = listOf("My Podcast", "News & Politics", "Ideas & Culture", "Science", "History & Legends", "Mysteries & UFOs", "Tech",
     "Comedy & Entertainment", "Giants", "Learning")
 private fun catRank(c: String) = CATEGORIES.indexOf(c).let { if (it < 0) CATEGORIES.size else it }
 
