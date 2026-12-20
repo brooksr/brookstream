@@ -1,0 +1,28 @@
+{
+ "items": [
+  {
+   "id": "night-train",
+   "type": "movie",
+   "name": "Night Train",
+   "year": 1999,
+   "imdb": "tt99990001",
+   "secs": 12,
+   "overview": "A sleeper car, a missing passenger, and six hours until the border.",
+   "art": "demo/server/files/watch/img/w342/m1.svg",
+   "url": "demo/server/media/files/night-train.mp4",
+   "added": 1797724800
+  },
+  {
+   "id": "harbor-lights",
+   "type": "show",
+   "name": "Harbor Lights",
+   "year": 2021,
+   "imdb": "tt99990002",
+   "secs": 0,
+   "overview": "A fishing town, a new harbor master, and a storm season nobody forgets.",
+   "art": "demo/server/files/watch/img/w342/t1.svg",
+   "url": "",
+   "added": 1797724800
+  }
+ ]
+}

@@ -2,6 +2,8 @@
 
 **Your media. Your server. Your rules.**
 
+**[Try the demo](https://brooksr.github.io/brookstream/?demo)**: the browser player with a pretend server, in your browser, nothing to install. Play an episode with its ads cut out, read along with its transcript, and browse a Watch list and a small movie library (all fictional).
+
 Brookstream is a self-hosted personal media hub for listening and watching. It covers podcasts without the ads, public-domain audiobooks, live radio, RSS news without an algorithm, and a watch list of what's on your streaming services. It comes as an Android app and a browser player. A server you run at home can do the heavy work ahead of time (ad removal, transcripts, chapters), so your phone doesn't, with local AI models and no need for a paid cloud service.
 
 - **No account, no tracking, no recommendation algorithm.** Your subscriptions, history and progress stay on your devices, or on your own server if you run one.
@@ -133,6 +135,7 @@ server/             The self-hosted server (Python, standard library only); comp
 index.html          Browser player: page, styles and player wiring
 library.js          Browser player: feed parsing, subscriptions and resume (localStorage)
 hub.js              Browser player: your server's shows, ad-free copies, library and progress, when served by it
+demo.js, demo/      The demo (index.html?demo): a pretend server from static files; demo/make.py makes them
 ranges.js           Skip-file validation and the skip decision (pure, tested)
 detector.js         Conservative transcript-based sponsor suggestions (pure, tested)
 *.test.js           Node test runner tests

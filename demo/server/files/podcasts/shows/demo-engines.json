@@ -1,0 +1,17 @@
+{
+ "id": "demo-engines",
+ "title": "Small Engines",
+ "author": "Pull Cord Media",
+ "desc": "A fictional show for the demo.",
+ "image": "demo/server/files/podcasts/art/demo-engines.svg",
+ "eps": [
+  {
+   "id": "two-stroke",
+   "t": "Two-Stroke Myths",
+   "d": 1797552000,
+   "s": 18.9,
+   "u": "demo/server/files/podcasts/audio/two-stroke.mp3",
+   "x": "Three myths and one truth about two-stroke motors."
+  }
+ ]
+}

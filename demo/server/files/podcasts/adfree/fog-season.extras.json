@@ -1,0 +1,82 @@
+{
+ "transcript": {
+  "timed": true,
+  "lines": [
+   {
+    "t": 0,
+    "x": "Welcome to The Lighthouse Hour."
+   },
+   {
+    "t": 1,
+    "x": "I'm your host, and today we're talking about fog, and why it gathers along the coast at the end of summer."
+   },
+   {
+    "t": 8,
+    "x": "Tired of cold toast?"
+   },
+   {
+    "t": 10,
+    "x": "The air cools, and the water it carries condenses into tiny droplets, like your breath on a winter morning."
+   },
+   {
+    "t": 18,
+    "x": "And the keepers learned to read it."
+   },
+   {
+    "t": 20,
+    "x": "A low bank at dawn usually burned off by noon."
+   },
+   {
+    "t": 22,
+    "x": "But a grey wall at dusk could sit on the harbor for days."
+   },
+   {
+    "t": 26,
+    "x": "This episode is brought to you by Driftwood Mattresses."
+   },
+   {
+    "t": 30,
+    "x": "First bells, then sirens, then the great diaphones you could hear ten miles out to sea."
+   },
+   {
+    "t": 36,
+    "x": "If you like this show, you'll love our sister show, Small Engines, wherever you get podcasts."
+   },
+   {
+    "t": 42,
+    "x": "That's all for this week."
+   },
+   {
+    "t": 44,
+    "x": "Keep a light on."
+   }
+  ]
+ },
+ "chapters": [
+  {
+   "t": 0,
+   "n": "Why fog gathers",
+   "p": [
+    "Late-summer fog on the coast"
+   ]
+  },
+  {
+   "t": 8,
+   "n": "How fog forms",
+   "p": [
+    "Warm, wet air over cold water",
+    "Droplets, like breath in winter"
+   ]
+  },
+  {
+   "t": 27,
+   "n": "Fog signals",
+   "p": [
+    "Bells, sirens, then diaphones",
+    "Heard ten miles out"
+   ]
+  }
+ ],
+ "summary": "Why coastal fog forms at the end of summer, how keepers read it, and the signals they sounded before radar.",
+ "description": "Fog, keepers and the sound of a diaphone."
+}

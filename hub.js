@@ -2,6 +2,8 @@
 // and listening progress kept in step with the phone. Opened as a plain file, this does nothing.
 const hub = {token: localStorage.getItem('brookstream.token') || '', adfree: {}, progress: {}, features: [], connected: false, list: {shows: []}, video: []}
 
+// A file the server publishes, as a URL a media element can play (the demo serves them from demo/server/).
+function hubUrl(path){return window.hubDemo ? hubDemo.url(path) : location.origin + path}
 function hubHeaders(){return hub.token ? {Authorization: 'Bearer ' + hub.token} : {}}
 async function hubJson(path, options = {}){
   const r = await fetch(path, {...options, headers: {...hubHeaders(), ...(options.headers || {})}})
@@ -69,7 +71,7 @@ async function hubShows(){
     episodes: (s.eps || []).map(e => {
       const ad = hub.adfree[e.id], p = hub.progress[e.id]
       const ep = {id: e.id, showId: s.id, title: e.t, url: e.u, published: (e.d || 0) * 1000, ad: ad?.f === 1 ? ad : null}
-      if (ep.ad) ep.url = location.origin + '/files/podcasts/adfree/' + e.id + '.mp3?v=' + ad.at
+      if (ep.ad) ep.url = hubUrl('/files/podcasts/adfree/' + e.id + '.mp3?v=' + ad.at)
       if (p && !p[2]) {
         // [t, duration, done, at, showId, clean]: the position in whichever file it was heard in.
         const cuts = ep.ad?.cuts || []
@@ -138,7 +140,7 @@ async function hubFollowed(){
   form.onsubmit = e => {
     e.preventDefault()
     const url = webLink(el('#feed').value)
-    if (!hub.connected || !url) return local(e)
+    if (!hub.connected || !url || !hub.features.includes('subscriptions')) return local(e)
     hubFollow(url).catch(err => { message.textContent = err.message })
   }
 }
@@ -209,7 +211,8 @@ async function hubWatch(){
   const kind = document.createElement('select')
   kind.setAttribute('aria-label', 'Movies or shows')
   for (const [value, text] of [['', 'Movies and shows'], ['movie', 'Movies'], ['tv', 'Shows']]) kind.append(new Option(text, value))
-  const list = document.createElement('ol')
+  const list = document.createElement('ul')
+  list.style.cssText = 'list-style:none;padding:0'
   const credit = document.createElement('small')
   credit.textContent = 'From TMDB (this product uses the TMDB API but is not endorsed or certified by TMDB), JustWatch and IMDb.'
   d.append(s, find, ' ', pick, ' ', kind, list, credit)
@@ -227,30 +230,32 @@ async function hubWatch(){
     }).slice(0, 60)
     list.replaceChildren(...hits.map(t => {
       const li = document.createElement('li')
-      if (t.poster && data.images) {
-        const img = Object.assign(document.createElement('img'), {src: data.images + 'w92' + t.poster, alt: '', loading: 'lazy', width: 46})
-        li.append(img, ' ')
-      }
+      li.style.cssText = 'display:flex;gap:.9rem;align-items:flex-start;margin:1rem 0'
+      const img = Object.assign(document.createElement('img'), {alt: '', loading: 'lazy', width: 62, height: 93})
+      img.style.cssText = 'flex:none;border-radius:4px;background:#1b3737;object-fit:cover'
+      if (t.poster && data.images) img.src = data.images + 'w92' + t.poster
+      const info = document.createElement('div')
+      li.append(img, info)
       const b = document.createElement('b')
       b.textContent = t.title + (t.year ? ' (' + t.year + ')' : '')
-      li.append(b)
+      info.append(b)
       const bits = [t.imdbRating ? '★ ' + t.imdbRating + ' IMDb' : '', t.rated || '',
                     t.kind === 'tv' && t.seasons ? t.seasons + (t.seasons === 1 ? ' season' : ' seasons') : (t.runtime ? t.runtime + ' min' : ''),
                     (t.services || []).length ? (t.services || []).map(k => labels[k] || k).join(', ')
                                               : (t.elsewhere || []).length ? 'On ' + t.elsewhere.join(', ') : '',
                     (t.awards || [])[0] || ''].filter(Boolean)
-      li.append(' · ' + bits.join(' · '))
+      info.append(' · ' + bits.join(' · '))
       const own = mine.get(t.imdb)
-      if (own) li.append(' ', button('Play from your library', () => hubPlayVideo(own)))
+      if (own) info.append(' ', button('Play from your library', () => hubPlayVideo(own)))
       if (t.trailer) {
         const a = Object.assign(document.createElement('a'), {href: 'https://www.youtube.com/watch?v=' + encodeURIComponent(t.trailer),
                                                                target: '_blank', rel: 'noopener noreferrer', textContent: 'Trailer'})
-        li.append(' ', a)
+        info.append(' ', a)
       }
       if (t.overview) {
         const p = document.createElement('small')
         p.textContent = ' ' + t.overview
-        li.append(document.createElement('br'), p)
+        info.append(document.createElement('br'), p)
       }
       return li
     }))

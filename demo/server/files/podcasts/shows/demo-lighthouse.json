@@ -1,0 +1,25 @@
+{
+ "id": "demo-lighthouse",
+ "title": "The Lighthouse Hour",
+ "author": "Fictional Keepers",
+ "desc": "A fictional show for the demo.",
+ "image": "demo/server/files/podcasts/art/demo-lighthouse.svg",
+ "eps": [
+  {
+   "id": "fog-season",
+   "t": "Fog Season",
+   "d": 1797724800,
+   "s": 68.1,
+   "u": "demo/server/files/podcasts/audio/fog-season.mp3",
+   "x": "Fog, keepers and the sound of a diaphone. Sponsored by Driftwood Mattresses."
+  },
+  {
+   "id": "keepers-log",
+   "t": "The Keeper's Log",
+   "d": 1797120000,
+   "s": 23.7,
+   "u": "demo/server/files/podcasts/audio/keepers-log.mp3",
+   "x": "A page from an old keeper’s log."
+  }
+ ]
+}

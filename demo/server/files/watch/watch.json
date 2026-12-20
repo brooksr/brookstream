@@ -1,0 +1,196 @@
+{
+ "updated": 1797724800,
+ "images": "demo/server/files/watch/img/",
+ "services": [
+  {
+   "key": "netflix",
+   "label": "Netflix"
+  },
+  {
+   "key": "prime",
+   "label": "Prime Video"
+  },
+  {
+   "key": "hulu",
+   "label": "Hulu"
+  },
+  {
+   "key": "tubi",
+   "label": "Tubi"
+  }
+ ],
+ "titles": [
+  {
+   "id": "m1",
+   "kind": "movie",
+   "title": "Night Train",
+   "year": 1999,
+   "genres": [
+    "Thriller"
+   ],
+   "imdbRating": 7.4,
+   "imdbVotes": 2507,
+   "services": [
+    "netflix"
+   ],
+   "overview": "A sleeper car, a missing passenger, and six hours until the border.",
+   "poster": "/m1.svg",
+   "imdb": "tt99990001",
+   "popularity": 100,
+   "runtime": 101,
+   "awards": [
+    "Oscar nominee: Best Sound"
+   ]
+  },
+  {
+   "id": "t1",
+   "kind": "tv",
+   "title": "Harbor Lights",
+   "year": 2021,
+   "genres": [
+    "Drama"
+   ],
+   "imdbRating": 8.1,
+   "imdbVotes": 2781,
+   "services": [
+    "hulu"
+   ],
+   "overview": "A fishing town, a new harbor master, and a storm season nobody forgets.",
+   "poster": "/t1.svg",
+   "imdb": "tt99990002",
+   "popularity": 99,
+   "seasons": 2,
+   "awards": [
+    "Emmy: Outstanding Drama Series"
+   ]
+  },
+  {
+   "id": "m2",
+   "kind": "movie",
+   "title": "Paper Moonrise",
+   "year": 2010,
+   "genres": [
+    "Comedy",
+    "Romance"
+   ],
+   "imdbRating": 6.9,
+   "imdbVotes": 2918,
+   "services": [],
+   "overview": "Two rival origami teachers share one classroom for a summer.",
+   "poster": "/m2.svg",
+   "imdb": "",
+   "popularity": 98,
+   "runtime": 94,
+   "elsewhere": [
+    "Max",
+    "Rent or buy"
+   ]
+  },
+  {
+   "id": "m3",
+   "kind": "movie",
+   "title": "The Long Quiet",
+   "year": 2017,
+   "genres": [
+    "Drama"
+   ],
+   "imdbRating": 7.8,
+   "imdbVotes": 2918,
+   "services": [
+    "prime"
+   ],
+   "overview": "A lighthouse keeper and the last winter before the light goes automatic.",
+   "poster": "/m3.svg",
+   "imdb": "",
+   "popularity": 97,
+   "runtime": 128,
+   "awards": [
+    "Golden Globe nominee: Best Motion Picture - Drama"
+   ]
+  },
+  {
+   "id": "t2",
+   "kind": "tv",
+   "title": "Small Engines",
+   "year": 2023,
+   "genres": [
+    "Reality",
+    "Documentary"
+   ],
+   "imdbRating": 7.2,
+   "imdbVotes": 2781,
+   "services": [
+    "tubi"
+   ],
+   "overview": "A repair shop that fixes anything with a pull cord.",
+   "poster": "/t2.svg",
+   "imdb": "",
+   "popularity": 96,
+   "seasons": 3
+  },
+  {
+   "id": "m4",
+   "kind": "movie",
+   "title": "Saltwater Kings",
+   "year": 2005,
+   "genres": [
+    "Adventure"
+   ],
+   "imdbRating": 6.4,
+   "imdbVotes": 3055,
+   "services": [
+    "netflix",
+    "prime"
+   ],
+   "overview": "Three brothers, one boat, and a treasure map drawn on a napkin.",
+   "poster": "/m4.svg",
+   "imdb": "",
+   "popularity": 95,
+   "runtime": 112
+  },
+  {
+   "id": "t3",
+   "kind": "tv",
+   "title": "Fog Signal",
+   "year": 2019,
+   "genres": [
+    "Mystery",
+    "Crime"
+   ],
+   "imdbRating": 8.4,
+   "imdbVotes": 2370,
+   "services": [
+    "prime"
+   ],
+   "overview": "A coastal detective who only works the night shift.",
+   "poster": "/t3.svg",
+   "imdb": "",
+   "popularity": 94,
+   "seasons": 4,
+   "awards": [
+    "BAFTA: Best Drama Series"
+   ]
+  },
+  {
+   "id": "m5",
+   "kind": "movie",
+   "title": "Lantern Walk",
+   "year": 2022,
+   "genres": [
+    "Family",
+    "Animation"
+   ],
+   "imdbRating": 7.0,
+   "imdbVotes": 2644,
+   "services": [
+    "hulu",
+    "tubi"
+   ],
+   "overview": "A girl, a lantern and a tide that comes in early.",
+   "poster": "/m5.svg",
+   "imdb": "",
+   "popularity": 93,
+   "runtime": 88
+  }
+ ]
+}

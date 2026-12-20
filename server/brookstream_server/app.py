@@ -30,7 +30,7 @@ MAX_BODY = 8 * 1024 * 1024
 
 
 class Server:
-    WEB_FILES = ('index.html', 'library.js', 'ranges.js', 'detector.js', 'hub.js')
+    WEB_FILES = ('index.html', 'library.js', 'ranges.js', 'detector.js', 'hub.js', 'demo.js')
 
     def __init__(self, data, token='', refresh_minutes=30, fetcher=catalog.fetch, env=None, web=None, addons=None):
         env = os.environ if env is None else env

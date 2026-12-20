@@ -1,0 +1,20 @@
+{
+ "episodes": [
+  {
+   "id": "hl1",
+   "season": 1,
+   "episode": 1,
+   "name": "The New Harbor Master",
+   "secs": 8,
+   "url": "demo/server/media/files/harbor-lights-s1e1.mp4"
+  },
+  {
+   "id": "hl2",
+   "season": 1,
+   "episode": 2,
+   "name": "Storm Season",
+   "secs": 8,
+   "url": "demo/server/media/files/harbor-lights-s1e2.mp4"
+  }
+ ]
+}
