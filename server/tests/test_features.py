@@ -415,6 +415,10 @@ class AdFreeTest(unittest.TestCase):
         self.srv.store.write('progress', {'progress': heard}, '3')
         self.assertEqual(a.tidy(now=now + 86400), [])
         self.assertEqual(a.tidy(now=now + 4 * 86400), ['abc123def456'])      # ...days ago: the copy goes
+        old_work = os.path.join(a.folder, '.work-crashed')
+        os.makedirs(old_work)
+        a.tidy(now=time.time() + 7 * 3600)                                   # a crash's work folder goes
+        self.assertFalse(os.path.exists(old_work))
         self.assertFalse(os.path.exists(os.path.join(a.folder, 'abc123def456.mp3')))
         self.assertNotIn('abc123def456', a.index()['eps'])
         self.assertEqual(a.queue(now=now), [])                                # and isn't made again

@@ -588,7 +588,9 @@ class AdFree:
             # Nothing to read the ads from: noted, so it isn't tried again (the app plays the original).
             return self._save(eid, {'at': int(time.time()), 'f': 0, 'd': ep.get('s', 0), 'o': ep.get('s', 0),
                                     'cuts': [], 'maybe': [], 'skip': [], 'none': 'no transcript'})
-        work = tempfile.mkdtemp(prefix='bs-adfree-')
+        # Beside the copies, so the finished one is renamed into place (a /tmp on another disk can't be).
+        os.makedirs(self.folder, exist_ok=True)
+        work = tempfile.mkdtemp(prefix='.work-', dir=self.folder)
         try:
             src = os.path.join(work, 'original')
             download(ep['u'], src)
@@ -666,8 +668,13 @@ class AdFree:
         return entry
 
     def tidy(self, now=None):
-        """Copies of episodes finished over DROP_DAYS ago go (and aren't made again)."""
+        """Copies of episodes finished over DROP_DAYS ago go (and aren't made again), and work folders a
+        crash left behind."""
         now = now or time.time()
+        for name in os.listdir(self.folder) if os.path.isdir(self.folder) else []:
+            path = os.path.join(self.folder, name)
+            if name.startswith('.work-') and now - os.path.getmtime(path) > 6 * 3600:
+                shutil.rmtree(path, ignore_errors=True)
         prog = self.record('progress').get('data', {}).get('progress', {})
         gone = [k for k in self.index().get('eps', {}) if len(prog.get(k) or []) > 3 and prog[k][2] and now - prog[k][3] > DROP_DAYS * 86400]
         if not gone:
