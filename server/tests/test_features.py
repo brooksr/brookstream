@@ -102,6 +102,37 @@ That's all for today.
 """
 
 
+class ReadEpisodeTest(unittest.TestCase):
+    """read_episode: any way of reaching a model, the same reading."""
+    def test_ask_hook_windows_and_chapter_ownership(self):
+        lines = [(i * 5.0, 'line %d' % i) for i in range(720)]         # an hour
+        cfg = adfree.Config({})                                        # no URL: the hook is the model
+        asked = []
+        def ask(system, user):
+            asked.append(user)
+            if system == adfree.SUMMARY_PROMPT:
+                return 'All of it.'
+            nums = [int(x) for x in __import__('re').findall(r'^\[(\d+)\]', user, __import__('re').M)]
+            # Every window names a chapter at its first line, one 30 lines in, and the same topic at line 300.
+            ch = [{'line': nums[0], 'title': 'first'}, {'line': nums[30], 'title': 'w%d' % len(asked)}]
+            if 300 in nums:
+                ch.append({'line': 300, 'title': 'shared'})
+            ads = [{'first': 400, 'last': 410, 'kind': 'sponsor', 'name': 'Acme', 'sure': 0.9}] if 400 in nums else []
+            return json.dumps({'ads': ads, 'chapters': ch, 'summary': 's', 'description': 'clean'})
+        r = adfree.read_episode(cfg, lines, 3600.0, ask=ask, description='feed text')
+        parts = adfree.windows(lines, cfg.llm_chunk_minutes)
+        self.assertEqual(r['parts'], len(parts))
+        self.assertIn('feed text', asked[0])
+        self.assertFalse(any('feed text' in u for u in asked[1:]))
+        self.assertIn('main topic changes', asked[1])
+        times = [t for t, _, _ in r['chapters']]
+        self.assertEqual(times.count(1500.0), 1)                       # the shared topic once
+        self.assertEqual(len(times), len(set(times)))
+        self.assertTrue(all(t == 0 or t not in [lines[lo][0] for lo, _ in parts] for t in times))
+        self.assertIn((2000.0, 2055.0, 'sponsor', 0.9, 'Acme'), r['ads'])   # ends where line 411 starts
+        self.assertEqual((r['summary'], r['description']), ('All of it.', 'clean'))
+
+
 class ChunkTest(unittest.TestCase):
     """Long episodes go to the model in overlapping windows; speech-to-text goes in pieces."""
     def setUp(self):
@@ -249,6 +280,27 @@ class AdFreeTest(unittest.TestCase):
         extras = json.load(open(os.path.join(self.srv.public, 'podcasts', 'adfree', 'abc123def456.extras.json')))
         self.assertEqual(extras['chapters'], [{'t': 0, 'n': 'Hello'}, {'t': 10, 'n': 'Brakes'}])
         self.assertEqual(extras['summary'], 'About trolleys.')
+
+    def test_points_and_cleaned_description_reach_the_extras(self):
+        cfg = adfree.Config({'BROOKSTREAM_LLM_URL': 'http://model.invalid/v1'})
+        self.ep['x'] = 'Trolleys explained. Sponsored by Parsnip Post: code TROLLEY.'
+        catalog.write_json(os.path.join(self.srv.public, 'podcasts', 'shows', 'show1.json'), {'id': 'show1', 'eps': [self.ep]})
+        calls = []
+        def chat(c, system, user, timeout=900):
+            calls.append(user)
+            return json.dumps({'ads': [{'first': 1, 'last': 2, 'kind': 'sponsor', 'name': 'Parsnip Post', 'sure': 0.95}],
+                               'chapters': [{'line': 0, 'title': 'Hello', 'points': ['Why trolleys']}, {'line': 3, 'title': 'Brakes'}],
+                               'summary': 'About trolleys.', 'description': 'Trolleys explained.'})
+        old = adfree.chat
+        adfree.chat = chat
+        try:
+            adfree.AdFree(self.srv, cfg, self.fetch).process('abc123def456')
+        finally:
+            adfree.chat = old
+        self.assertIn('code TROLLEY', calls[0])
+        extras = json.load(open(os.path.join(self.srv.public, 'podcasts', 'adfree', 'abc123def456.extras.json')))
+        self.assertEqual(extras['chapters'], [{'t': 0, 'n': 'Hello', 'p': ['Why trolleys']}, {'t': 10, 'n': 'Brakes'}])
+        self.assertEqual(extras['description'], 'Trolleys explained.')
 
     def test_no_transcript_no_download(self):
         self.ep.pop('tr')

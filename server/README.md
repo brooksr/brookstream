@@ -75,8 +75,9 @@ Episodes are taken in this order: ones being played, then ones the app asked for
 1. **Transcript:** the publisher's own, when the feed links one (Podcasting 2.0 `podcast:transcript`). Otherwise it comes from your speech-to-text server, sent in 30-minute pieces. If neither is available, the episode is left as it is.
 2. **Finding the ads:** your model reads the numbered transcript and returns:
    - the ads: host-read sponsor spots, inserted ads and network promos, each with how sure it is
-   - chapters
+   - chapters, each with a few points on what's said
    - a summary
+   - the feed's episode description with its sponsor lists, offer codes and ad notices taken out
 
    Episodes longer than 20 minutes are read in overlapping 20-minute windows, then merged. The overlap is longer than any ad, so every ad is seen whole at least once, and a three-hour episode needs no more model memory than a short one.
 
@@ -88,6 +89,11 @@ Episodes are taken in this order: ones being played, then ones the app asked for
 4. **Cutting:** ffmpeg writes `podcasts/adfree/<id>.mp3`, its chapters, transcript and summary (`<id>.extras.json`), and the index the app reads. The app plays the copy when there is one. Its transcript and chapters follow the copy's time.
 
 How well a model finds ads can be measured with the [sponsor benchmark](../sponsor_eval/README.md). The built-in rules are its baseline. Copies stay on your server; nothing is redistributed.
+
+### Using the reader from your own code
+
+Everything in step 2 is `brookstream_server.adfree.read_episode(cfg, lines, total, ask=None, description=None)`.
+`lines` is a timed transcript, `[(start_seconds, text)]`. Pass your own `ask(system, user) -> reply text` to reach a model some other way: a machine you wake first, a queue, or a fallback chain. The prompt, the windows, how replies become times and `plan()`'s safety rules then stay the same as the server's, and the benchmark in [`sponsor_eval`](../sponsor_eval) measures them.
 
 ## Your own media
 

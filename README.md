@@ -169,15 +169,16 @@ The server's ad pass works with any OpenAI-compatible model. Here's how some loc
 
 | Model | Ran on | Short clips | Full episodes (up to 3 h 18 min) | Fake-ad traps | Ads left in | Show cut | Total time |
 |---|---|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B-A3B, Q8, thinking on, current prompt** | Splash 1.8.2, M5 Pro 64 GB | 6/8 | 10/10 | 5/5 | 8 s | 44 s | 13 min |
 | Qwen4-35B-A3B, Q8 (Unsloth UD-Q8_K_XL), thinking on | Splash 1.8.2, M5 Pro 64 GB | 5/8 | 10/10 | 4/5 | 8 s | 87 s | 7 min |
 | Qwen4-35B-A3B, Q4 (Unsloth UD-Q4_K_XL), thinking on | llama.cpp, M1 Pro 32 GB | 6/8 | 10/10 | 5/5 | 5 s | 38 s | 77 min |
 | Muse Glimmer 1.5 30B, INT4, xhigh reasoning | muse-inference (Metal), M5 Pro 64 GB | 7/8 | 8/10 | 4/5 | 18 s | 42 s | 62 min |
 | Nemotron Labs Cascade 3 30B-A3B, MLX 8-bit, thinking on | mlx_lm, M5 Pro 64 GB | 6/8 | 2/10 | 0/5 | 234 s | 297 s | 71 min |
 | No model: the built-in rules | anything | 8/8 | 1/10 | 1/5 | 1,289 s | 0 s | instant |
 
-An episode passes when fewer than 5 seconds of ads are left in and fewer than 3 seconds of the show are cut. Tested December 2026. Raw results are in [`sponsor_eval/results/`](sponsor_eval/results/).
+An episode passes when fewer than 5 seconds of ads are left in and fewer than 3 seconds of the show are cut. Tested December 2026. The first row is the current prompt (December 20: it also asks for chapter points, advertiser names and the feed description with its ads taken out, and for only main topic changes in each window of a long episode); the others ran the December 19 prompt. Raw results are in [`sponsor_eval/results/`](sponsor_eval/results/).
 
-- **Qwen4-35B-A3B is the one to use.** Both builds found every ad in all ten full episodes, including the three-hour one. The 8-bit build on Splash was by far the fastest, and the 4-bit build on a 32 GB M1 laptop did just as well, only slower. Its misses were the short clips where a host reads a fake ad as part of the show (a parody, an editing exercise, an expired sponsor), and a 1958 radio commercial played for discussion.
+- **Qwen4-35B-A3B is the one to use.** Both builds found every ad in all ten full episodes, including the three-hour one. With the current prompt it also left every fake ad in, and cut half as much of the show; writing chapter points makes it slower. The 8-bit build on Splash was by far the fastest, and the 4-bit build on a 32 GB M1 laptop did just as well, only slower. Its misses were the short clips where a host reads a fake ad as part of the show (a parody, an editing exercise, an expired sponsor), and a 1958 radio commercial played for discussion.
 - **Glimmer 1.5** was the best at telling fake ads from real ones in the short clips. It left a few seconds at the edges of some breaks, which is why it missed two full episodes.
 - **Cascade 3** often thought past the 12,000-token limit without answering. It also cut fake ads and parts of the show. It isn't recommended for this job.
 - **The built-in rules** never cut the show, but they only catch classic reads that say "brought to you by", give a code and then say "back to the show".

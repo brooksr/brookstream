@@ -173,14 +173,25 @@ PROMPT = '''You are marking a podcast transcript for an ad-free copy. Each line 
 
 Find:
 - "ads": paid advertising: sponsor reads by the host, inserted commercials, and network promos for other shows.
-  Give the first and last line of each one, its kind ("sponsor", "promo" or "ad"), and how sure you are (0 to 1).
-  Losing part of the show is worse than leaving an ad in: when unsure, give a lower number. Never mark the show's
-  own content, interviews, or the host talking about a company as part of the story.
-- "chapters": 3 to 12 topic changes in the show itself (not the ads), each the line it starts on and a short title.
+  Give the first and last line of each one, its kind ("sponsor", "promo" or "ad"), the advertiser's name, and how
+  sure you are (0 to 1). Losing part of the show is worse than leaving an ad in: when unsure, give a lower number.
+  Never mark the show's own content, interviews, or the host talking about a company as part of the story.
+- "chapters": 3 to 12 topic changes in the show itself (not the ads), each the line it starts on, a short title
+  (under 8 words) and 2 to 4 points: short phrases (under 15 words) on what is said or claimed there.
 - "summary": two or three sentences on what the episode is about.
+- "description": only when the episode's feed description is given: it again with the advertising taken out
+  (sponsor lists and offers, promo codes, ad-choices and privacy notices, links to anything but the show),
+  the rest word for word. Empty if nothing is left.
 
 Reply with JSON only, in exactly this shape:
-{"ads": [{"first": 12, "last": 19, "kind": "sponsor", "sure": 0.9}], "chapters": [{"line": 0, "title": "..."}], "summary": "..."}'''
+{"ads": [{"first": 12, "last": 19, "kind": "sponsor", "name": "Acme", "sure": 0.9}],
+ "chapters": [{"line": 0, "title": "...", "points": ["...", "..."]}], "summary": "...", "description": "..."}'''
+
+
+PART = ('Part %d of %d of a %s episode (lines %d to %d). An ad can start before this part or run past it: mark the '
+        'lines you can see. Chapters: only where the main topic changes in this part (usually 2 to 5), not every\n'
+        'new question or aside.\n\n')
+DESCRIPTION = 'The episode\'s feed description:\n%s\n\nTranscript:\n'
 
 
 SUMMARY_PROMPT = '''These are summaries of consecutive parts of one podcast episode. Write two or three sentences on
@@ -253,33 +264,46 @@ def windows(lines, minutes):
         lo = max(nxt, lo + 1)
 
 
-def find_ads(cfg, lines, total):
-    """-> (ads [(start, end, kind, sure)], chapters [(t, title)], summary, how).
+def read_episode(cfg, lines, total, ask=None, description=None):
+    """Reads a timed transcript [(start, text)] for its ads, chapters and summary.
 
-    Long episodes go to the model in overlapping windows (BROOKSTREAM_LLM_CHUNK_MINUTES, 20 by default),
-    so a three-hour show needs no more memory or context than a twenty-minute one."""
-    if not cfg.llm_url:
-        return [(s, e, 'sponsor', 1.0) for s, e in rules.suggest([list(x) for x in lines], total)], [], '', 'rules'
+    -> {"ads": [(start, end, kind, sure, name)], "chapters": [(t, title, points)], "summary", "description",
+        "how", "parts", "unread"}
+
+    [ask](system, user) -> the model's reply text; by default chat() with [cfg]. Other setups (a machine
+    woken over SSH, a fallback service) pass their own, so they all read episodes the same way, and the
+    benchmark in sponsor_eval measures what they run. Long episodes go to the model in overlapping windows
+    (cfg.llm_chunk_minutes), so a three-hour show needs no more memory or context than a twenty-minute one.
+    Each window owns the chapters from halfway into its overlap with the last to halfway into the next.
+    An ad ends where the line after its last one starts. [description]: the feed's, to clean of ads
+    (sent with the first window only)."""
+    if ask is None:
+        if not cfg.llm_url:
+            ads = [(s, e, 'sponsor', 1.0, '') for s, e in rules.suggest([list(x) for x in lines], total)]
+            return {'ads': ads, 'chapters': [], 'summary': '', 'description': None, 'how': 'rules', 'parts': 1, 'unread': 0}
+        ask = lambda system, user: chat(cfg, system, user)    # noqa: E731
     parts = windows(lines, cfg.llm_chunk_minutes)
-    ads, chapters, summaries, failed = [], [], [], 0
+    ads, chapters, summaries, cleaned, failed = [], [], [], None, 0
     for n, (lo, hi) in enumerate(parts):
         numbered = '\n'.join('[%d] %s %s' % (i, mmss(lines[i][0]), lines[i][1]) for i in range(lo, hi))
+        if n == 0 and description:
+            numbered = DESCRIPTION % description + numbered
         if len(parts) > 1:
-            numbered = ('Part %d of %d of a %s episode (lines %d to %d). An ad can start before this part or run past it: '
-                        'mark the lines you can see.\n\n' % (n + 1, len(parts), mmss(total), lo, hi - 1)) + numbered
+            numbered = PART % (n + 1, len(parts), mmss(total), lo, hi - 1) + numbered
         reply = None
         for attempt in (1, 2):
             try:
-                reply = parse_reply(chat(cfg, PROMPT, numbered))
+                reply = parse_reply(ask(PROMPT, numbered))
                 break
             except ValueError:
-                if len(parts) == 1:
+                if len(parts) == 1 and attempt == 2:
                     raise
         if reply is None:
             # One unreadable window leaves that stretch's ads in, which is the safe direction.
             failed += 1
             log('no usable reply for part %d of %d' % (n + 1, len(parts)))
             continue
+
         def at(i, end=False):
             i = max(lo, min(int(i), hi - 1))
             if end:
@@ -290,40 +314,53 @@ def find_ads(cfg, lines, total):
                 first, last = int(a['first']), int(a['last'])
                 if last < first:
                     continue
-                ads.append((at(first), at(last, end=True), str(a.get('kind') or 'ad')[:20], float(a.get('sure', 0.5))))
+                ads.append((at(first), at(last, end=True), str(a.get('kind') or 'ad')[:20], float(a.get('sure', 0.5)),
+                            str(a.get('name') or '')[:60]))
             except (KeyError, TypeError, ValueError):
                 continue
+        own_lo = -1 if n == 0 else lines[lo][0] + OVERLAP / 2
+        own_hi = float('inf') if n == len(parts) - 1 else lines[parts[n + 1][0]][0] + OVERLAP / 2
         for c in reply.get('chapters', []) or []:
             try:
                 t = at(c['line'])
-                # A later window's first line is only where we cut the transcript, not a topic change.
-                if n and t == lines[lo][0]:
-                    continue
-                chapters.append((t, str(c.get('title') or '').strip()[:120]))
-            except (KeyError, TypeError, ValueError):
+                title = str(c.get('title') or '').strip()[:120]
+                points = [str(x).strip()[:160] for x in (c.get('points') or []) if str(x).strip()][:4]
+            except (KeyError, TypeError, ValueError, AttributeError):
                 continue
+            # A later window's first line is only where the transcript was cut, not a topic change.
+            if title and own_lo <= t < own_hi and not (n and t == lines[lo][0]):
+                chapters.append((t, title, points))
         if reply.get('summary'):
             summaries.append(str(reply['summary']))
+        if n == 0 and description and isinstance(reply.get('description'), str):
+            cleaned = reply['description'].strip()
     if failed == len(parts):
         raise ValueError('no usable reply for any part of the episode')
     kept = []
-    for t, title in sorted(set(chapters)):
-        # Overlapping windows can name the same topic twice, a few lines apart.
-        if title and not (len(parts) > 1 and kept and t - kept[-1][0] < 60):
-            kept.append((t, title))
+    for t, title, points in sorted(chapters, key=lambda c: c[0]):
+        # Neighbouring windows can still name the same topic twice, a few lines apart.
+        if not (len(parts) > 1 and kept and t - kept[-1][0] < 60):
+            kept.append((t, title, points))
     summary = summaries[0] if summaries else ''
     if len(summaries) > 1:
         try:
-            summary = chat(cfg, SUMMARY_PROMPT, '\n\n'.join(summaries))
-            summary = re.sub(r'<think>.*?</think>', '', summary, flags=re.S).strip()
+            summary = re.sub(r'<think>.*?</think>', '', ask(SUMMARY_PROMPT, '\n\n'.join(summaries)) or '', flags=re.S).strip() or summary
         except Exception as e:  # noqa: BLE001 - the first part's summary will do
             log('summary failed', e)
-    return ads, kept, summary[:1200], 'model' if not failed else 'model, %d of %d parts unread' % (failed, len(parts))
+    return {'ads': ads, 'chapters': kept, 'summary': summary[:1200], 'description': cleaned,
+            'how': 'model' if not failed else 'model, %d of %d parts unread' % (failed, len(parts)),
+            'parts': len(parts), 'unread': failed}
+
+
+def find_ads(cfg, lines, total, ask=None):
+    """-> (ads [(start, end, kind, sure)], chapters [(t, title)], summary, how): read_episode, shorter."""
+    r = read_episode(cfg, lines, total, ask)
+    return [a[:4] for a in r['ads']], [c[:2] for c in r['chapters']], r['summary'], r['how']
 
 
 def plan(ads, total):
     """Model or rule ranges -> (cuts in the original, maybes in the original), after the safety rules."""
-    ranges = sorted((max(0.0, s), min(total, e), k, p) for s, e, k, p in ads if e > s)
+    ranges = sorted((max(0.0, a[0]), min(total, a[1]), a[2], a[3]) for a in ads if a[1] > a[0])
     merged = []
     for s, e, k, p in ranges:
         if merged and s - merged[-1][1] <= JOIN:
@@ -424,7 +461,8 @@ class AdFree:
                 return self._save(eid, {'at': int(time.time()), 'f': 0, 'd': total, 'o': total, 'cuts': [], 'maybe': [], 'skip': [],
                                         'none': 'no transcript'})
             lines = [(float(t), x) for t, x in lines if 0 <= t < total]
-            ads, chapters, summary, how = find_ads(self.cfg, lines, total)
+            found = read_episode(self.cfg, lines, total, description=ep.get('x'))
+            ads, chapters, summary, how = found['ads'], found['chapters'], found['summary'], found['how']
             cuts, maybe = plan(ads, total)
             clean_total = total - sum(e - s for s, e, _ in cuts)
             entry = {'at': int(time.time()), 'd': round(clean_total, 1), 'o': round(total, 1),
@@ -441,9 +479,12 @@ class AdFree:
             extras = {'transcript': {'timed': True, 'lines': [{'t': int(to_clean(cuts, t)), 'x': x} for t, x in lines
                                                                 if not any(s <= t < e for s, e, _ in cuts)]}}
             if len(chapters) > 1:
-                extras['chapters'] = [{'t': int(to_clean(cuts, t)), 'n': n} for t, n in chapters if n]
+                extras['chapters'] = [dict({'t': int(to_clean(cuts, t)), 'n': n}, **({'p': p} if p else {}))
+                                      for t, n, p in chapters if n]
             if summary:
                 extras['summary'] = summary
+            if found['description'] is not None:
+                extras['description'] = found['description'][:2000]
             catalog.write_json(os.path.join(self.folder, eid + '.extras.json'), extras)
             entry['x'] = 1
             log('%s: %d cut (%.0f s), %d maybe, by %s' % (eid, len(cuts), total - clean_total, len(maybe), how))
