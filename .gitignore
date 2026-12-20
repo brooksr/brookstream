@@ -26,3 +26,7 @@ predictions.json
 # The server's data folder (compose.yaml).
 /data/
 /media/
+
+# The demo's own media (demo/make.py) is part of the repository.
+!demo/server/**/*.mp3
+!demo/server/**/*.mp4
