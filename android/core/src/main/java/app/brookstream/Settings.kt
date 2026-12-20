@@ -57,6 +57,7 @@ object Settings {
     private val offlineCountP = Pref("offlineCount", 6)
     private val adFreeP = Pref("adFree", true)
     private val autoSkipP = Pref("autoSkipSponsors", true)
+    private val skipSoundP = Pref("skipSound", true)
     private val autoRefreshP = Pref("autoRefresh", true)
     private val serverUrlP = Pref("serverUrl", "")
     private val serverTokenP = Pref("serverToken", "")      // sealed (Secrets)
@@ -75,6 +76,8 @@ object Settings {
     var adFree: Boolean get() = adFreeP.state.value; set(v) = adFreeP.set(v)
     /** Jump over the sponsor reads the second pass found, without asking. */
     var autoSkipSponsors: Boolean get() = autoSkipP.state.value; set(v) = autoSkipP.set(v)
+    /** A record needle lifting and dropping, with a short fade, when a sponsor read is skipped by itself. */
+    var skipSound: Boolean get() = skipSoundP.state.value; set(v) = skipSoundP.set(v)
     /** Check for new episodes every 15 minutes while the app is showing. */
     var autoRefresh: Boolean get() = autoRefreshP.state.value; set(v) = autoRefreshP.set(v)
 
@@ -138,6 +141,7 @@ fun SettingsScreen(repo: Repo, onClose: () -> Unit) {
             Choices(listOf(5, 10, 30).map { it to "$it s" }, Settings.skipForwardSec, { Settings.skipForwardSec = it })
             if (Addons.current.server?.makesAdFree == true) Toggle("Ad-free copies", "Play the server's copy with the ads cut, when there is one (at home)", Settings.adFree, { Settings.adFree = it })
             if (Addons.current.server?.makesAdFree == true) Toggle("Skip sponsor reads", "Jump over the host's ad reads the server found, without asking", Settings.autoSkipSponsors, { Settings.autoSkipSponsors = it })
+            if (Addons.current.server?.makesAdFree == true && Settings.autoSkipSponsors) Toggle("Needle sound on skips", "A record needle lifts and drops, with a short fade, so a skip isn't a jolt", Settings.skipSound, { Settings.skipSound = it })
 
             if (Addons.current.server?.makesAdFree == true) {
                 Section("On this phone")

@@ -260,10 +260,42 @@ class PlaybackService : MediaLibraryService() {
 
     /** Over a sponsor read the second pass found (not reported as your skip: it's known already). */
     private fun skipRead(p: Player) {
-        if (!Settings.autoSkipSponsors) return
+        if (!Settings.autoSkipSponsors || skipping) return
         val item = p.currentMediaItem ?: return
         val cut = AdFree.info(item.mediaId)?.skipAt(p.currentPosition / 1000.0, cleanOf(item)) ?: return
-        seekOwn(p, (cut.end * 1000).toLong())
+        val to = (cut.end * 1000).toLong()
+        if (!Settings.skipSound) return seekOwn(p, to)
+        // The needle lifts as the read fades out, and drops back on as the show fades in.
+        skipping = true
+        val volume = p.volume.takeIf { it > 0f } ?: 1f
+        NeedleSound.playLift()
+        fade(p, volume, 0f, 280) {
+            if (p.currentMediaItem?.mediaId == item.mediaId) {
+                seekOwn(p, to)
+                NeedleSound.playDrop()
+                handler.postDelayed({ fade(p, 0f, volume, 450) { skipping = false } }, 220)
+            } else {
+                p.volume = volume
+                skipping = false
+            }
+        }
+    }
+
+    /** A skip's fade under way: the ticker leaves the player alone meanwhile. */
+    private var skipping = false
+
+    private fun fade(p: Player, from: Float, to: Float, ms: Long, then: () -> Unit) {
+        val steps = (ms / 20).coerceAtLeast(1)
+        var i = 0
+        val step = object : Runnable {
+            override fun run() {
+                i++
+                p.volume = from + (to - from) * i / steps
+                if (i < steps) handler.postDelayed(this, 20) else then()
+            }
+        }
+        p.volume = from
+        handler.postDelayed(step, 20)
     }
 
     /**
