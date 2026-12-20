@@ -4,13 +4,13 @@
    "id": "b1",
    "title": "The Tidekeeper",
    "author": "A. Example",
-   "secs": 8.9,
+   "secs": 8.0,
    "art": "demo/server/media/art/tidekeeper.svg",
    "parts": [
     {
      "title": "Chapter 1",
      "url": "demo/server/media/files/tidekeeper-1.mp3",
-     "secs": 8.9
+     "secs": 8.0
     }
    ]
   }

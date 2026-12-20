@@ -6,13 +6,18 @@ summary and transcript, a Watch list, an audiobook, a movie and a show. Everythi
 
 The page (index.html?demo) reads these files through demo.js instead of a server. Voices are eSpeak NG's
 (its output carries no licence terms); set DEMO_HOST_VOICE / DEMO_AD_VOICE to other espeak-ng voices.
+DEMO_VOICES=folder: recordings to use instead for everything but the inserted ad, one per line of text, named
+<sha1 of the text>.wav (`python3 demo/make.py lines` prints them). The published demo's host is the author's
+voice, cloned with Qwen3-TTS (Apache-2.0) from the author's own recording.
 """
+import hashlib
 import html
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -95,7 +100,11 @@ def speak(parts, tmp, name):
     wavs, times, t = [], [], 0.0
     for i, (voice, text, kind) in enumerate(parts):
         wav = os.path.join(tmp, '%s-%d.wav' % (name, i))
-        run('espeak-ng', '-v', voice, '-s', '190' if kind == 'ad' else '165', '-w', wav, text)
+        recorded = os.path.join(os.environ.get('DEMO_VOICES', ''), line_id(text) + '.wav')
+        if kind != 'ad' and os.environ.get('DEMO_VOICES') and os.path.exists(recorded):
+            shutil.copyfile(recorded, wav)
+        else:
+            run('espeak-ng', '-v', voice, '-s', '190' if kind == 'ad' else '165', '-w', wav, text)
         padded = wav[:-4] + '-p.wav'
         run('ffmpeg', '-y', '-i', wav, '-af', 'apad=pad_dur=%s,aresample=24000' % GAP, '-ac', '1', padded)
         d = duration(padded)
@@ -103,6 +112,10 @@ def speak(parts, tmp, name):
         wavs.append(padded)
         t += d
     return times, wavs
+
+
+def line_id(text):
+    return hashlib.sha1(text.encode('utf-8')).hexdigest()[:16]
 
 
 def mp3(wavs, path):
@@ -278,4 +291,7 @@ def build(tmp):
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['lines']:          # what a recorded voice needs to say: {id: text}
+        print(json.dumps({line_id(t): t for part in (FOG, LOG, ENGINES, BOOK) for _, t, kind in part if kind != 'ad'}, indent=1))
+    else:
+        main()

@@ -47,8 +47,8 @@
     const note = document.createElement('p')
     note.id = 'demoNote'
     note.style.cssText = 'background:#1b3737;border-radius:8px;padding:.8rem 1rem'
-    note.innerHTML = '<strong>Demo.</strong> The shows, voices, movies and titles from "your server" here are made up and ' +
-      'served from static files. Play <em>Fog Season</em> (under Latest episodes) to hear an ad-free copy: an inserted ad ' +
+    note.innerHTML = '<strong>Demo.</strong> The shows, movies and titles from "your server" here are made up and served from ' +
+      'static files (the host\u2019s voice is the author\u2019s, cloned; the ad\u2019s is synthetic). Play <em>Fog Season</em> (under Latest episodes) to hear an ad-free copy: an inserted ad ' +
       'and a sponsor read are gone, a promo is offered as a skip, and the transcript follows along. Then try Watch, ' +
       'Movies and Shows under "Your server". <a style="color:#a7ecd6" href="https://github.com/brooksr/brookstream#get-started">Run your own</a>.'
     document.querySelector('h1').after(note)
