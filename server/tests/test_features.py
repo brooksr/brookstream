@@ -519,6 +519,13 @@ class MediaTest(unittest.TestCase):
         self.assertEqual([(e['season'], e['episode'], e['name']) for e in eps], [(1, 1, 'Seeds'), (1, 2, 'Weeds')])
         self.assertEqual(lib.albums_json('x', 'nothing-like-this'), {'albums': []})
 
+    def test_a_failing_tmdb_leaves_the_library_listed(self):
+        class Refused:
+            def lookup(self, *a):
+                raise OSError('HTTP Error 401: Unauthorized')
+        lib = media.Library(os.path.join(self.tmp, 'data'), self.env, Refused())
+        self.assertEqual(lib.scan()['video'], 2)
+
 
 class BackupTest(unittest.TestCase):
     def test_round_trip_and_safety(self):

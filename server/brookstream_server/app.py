@@ -73,10 +73,18 @@ class Server:
                 out += json.load(f).get('shows', [])
         except FileNotFoundError:
             pass
-        rec = self.store.read('subscriptions')
-        if rec:
-            out += rec['data'].get('shows', [])
-        return out
+        # The phone's list (it writes all of it each time) and the browser player's, each in its own record.
+        for key in ('subscriptions', 'subscriptions-browser'):
+            rec = self.store.read(key)
+            if rec:
+                out += rec['data'].get('shows', [])
+        seen, shows = set(), []
+        for show in out:
+            feed = (show.get('feed') or '').strip()
+            if feed and feed not in seen:
+                seen.add(feed)
+                shows.append(show)
+        return shows
 
     def refresh(self):
         n = catalog.build(self.shows(), os.path.join(self.public, 'podcasts'), self.fetcher, addons=self.addons)
@@ -204,7 +212,7 @@ class Server:
                             return self.send_json(413, {'error': 'too large'})
                         body = json.loads(self.rfile.read(n) or b'{}')
                         rec = server.store.write(key, body.get('data'), body.get('summary', ''))
-                        if key == 'subscriptions':
+                        if key in ('subscriptions', 'subscriptions-browser'):
                             server.wake.set()
                         return self.send_json(200, {'at': rec['at']})
                 except KeyError:

@@ -280,7 +280,11 @@ class Library:
         if self.tmdb:
             for item in items:
                 if not item['imdb'] or not item['art'] or not item['overview']:
-                    found = self.tmdb.lookup('movie' if item['type'] == 'movie' else 'tv', item['name'], item['year'])
+                    try:
+                        found = self.tmdb.lookup('movie' if item['type'] == 'movie' else 'tv', item['name'], item['year'])
+                    except Exception as e:     # noqa: BLE001 - TMDB down or the key refused: the library still lists it
+                        print('  TMDB lookup failed for', item['name'], '-', e, flush=True)
+                        found = None
                     if found:
                         item['imdb'] = item['imdb'] or found.get('imdb', '')
                         item['overview'] = item['overview'] or found.get('overview', '')

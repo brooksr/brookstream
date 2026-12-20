@@ -14,13 +14,13 @@ Brookstream is a self-hosted personal media hub for listening and watching. It c
 
 | | Android app | Browser player |
 |---|---|---|
-| **Podcasts** | Subscribe from Apple's directory or any RSS/Atom feed, OPML import and export, top charts and "for you" picks, queue, speed, sleep timer, chapters and transcripts; episodes saved for offline (with a server) | Subscribe by feed URL or file, queue, resume; your server's shows and progress |
+| **Podcasts** | Subscribe from Apple's directory or any RSS/Atom feed, OPML import and export, top charts and "for you" picks, queue, speed, sleep timer, chapters and transcripts; episodes saved for offline (with a server) | Subscribe by feed URL or file, queue, resume; your server's shows and progress, and subscribing through it (it reads the feed, and the phone gets the show) |
 | **Ad-free listening** | Plays your server's ad-free copy when there is one, with its chapters, summary and transcript; offers to skip likely sponsor reads, and skips the ones the server found behind a record needle's lift and drop (Settings can turn the sound off) | Your server's ad-free copies and transcripts; skip files suggest or skip breaks |
 | **Audiobooks** | LibriVox's public-domain recordings, ready to play; your own books from your server | Your server's books; local files |
 | **Radio** | Radio Browser, Radio Garden and SomaFM; favorites, nearby stations; relaxing sounds and noise | Direct stream links |
 | **News** | Your RSS feeds by category, newest first, no ranking | |
 | **Music** | Your server's albums, shuffle | Your server's albums |
-| **Watch** | What's on your streaming services (needs a server with a TMDB key); your own movies and shows from your server | Video links and local files |
+| **Watch** | What's on your streaming services, with IMDb ratings and awards (needs a server with a TMDB key); your own movies and shows from your server | The same list, searchable, and your server's movies and shows played in the page; video links and local files |
 | **Elsewhere** | Android Auto, "Play … on Brookstream" through the phone's assistant | Works from disk, no install |
 
 ## Get started

@@ -17,7 +17,7 @@ One container that does the heavy work ahead of time, so the phone doesn't:
 
 - [x] v0.1: feed refresh and the published show list (`podcasts/…`), shared records (`progress`, `skips`, `subscriptions`…), the phone's subscriptions as the server's show list, token auth, byte-range files, Docker Compose
 - [x] Ad-free copies:
-  - transcripts from the publisher or any OpenAI-compatible speech-to-text server
+  - each download transcribed by any OpenAI-compatible speech-to-text server or the built-in faster-whisper (publisher transcripts leave out inserted ads, so they're used only when they line up)
   - ads found by any OpenAI-compatible model (or the conservative rules)
   - cut with ffmpeg, with safety limits: unsure ads only offered, never more than a third of an episode cut
 - [x] Chapters, summaries and searchable transcripts from the same pass
@@ -26,16 +26,22 @@ One container that does the heavy work ahead of time, so the phone doesn't:
 - [x] Backups of the server's state: nightly, download, restore
 - [x] Ad detection measured per model on the [`sponsor_eval`](sponsor_eval/README.md) benchmark, with a recommended default (Qwen4-35B-A3B, see [Models we've tested](README.md#models-weve-tested))
 - [x] Long episodes read in overlapping windows, and speech-to-text in pieces, so three-hour shows fit in memory
-- [ ] Ads that repeat across episodes (dynamic insertion) recognized from earlier copies
-- [ ] Learning from your skips (the `skips` record) and audio fingerprints of ads already found
+- [x] Add-ons for the server, as the app has: your own speech-to-text, model, records and feed extras (`BROOKSTREAM_ADDONS`)
+- [x] Feeds matched to the show's YouTube channel (a Watch button, and video-only episodes)
+- [x] IMDb ratings and awards (Oscars, Golden Globes, BAFTAs, Emmys, festival prizes) on the Watch list
+- [ ] Breaks found from their first second: the reader sometimes starts an inserted break 10–40 s late
+- Measured and set aside (December 2026): recognizing inserted ads by comparing several downloads and fingerprints of
+  ads already found. On 40 real episodes (39 hours), transcript reading alone caught the same breaks but for their edges,
+  and also cut 31 minutes of host-read ads that every download has; the fingerprints also cut news clips that several
+  shows played, as if they were shared ads.
 
 Processed episodes stay on your server: Brookstream never redistributes modified audio.
 
 ## 3. The browser player
 
 - [x] Served by the server at its own address: its shows, ad-free copies with their transcripts, your books and music, and progress kept in step with the phone
-- [ ] Watch and your video library in the browser
-- [ ] Subscribing from the browser (today the phone's list is the server's)
+- [x] Watch and your video library in the browser (search, your services, what's in your library, play in the page)
+- [x] Subscribing from the browser: the server follows the feed (so publishers that block browsers work too), and the phone gets it
 
 ## Later
 

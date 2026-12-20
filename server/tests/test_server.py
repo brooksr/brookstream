@@ -152,6 +152,13 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual([s['id'] for s in json.loads(body)['shows']], ['12345'])
 
+    def test_the_browsers_subscriptions_are_followed_too(self):
+        self.call('/api/records/subscriptions', 'PUT', {'data': {'shows': [{'id': '12345', 'feed': FEED_URL}]}})
+        self.call('/api/records/subscriptions-browser', 'PUT', {'data': {'shows': [
+            {'feed': FEED_URL}, {'feed': 'https://example.com/other.xml', 'title': 'Other'}]}})
+        self.assertEqual([s['feed'] for s in self.server.shows()], [FEED_URL, 'https://example.com/other.xml'])   # once each
+        self.assertTrue(self.server.wake.is_set())
+
     def test_files_ranges_and_traversal(self):
         os.makedirs(os.path.join(self.server.public, 'podcasts'), exist_ok=True)
         with open(os.path.join(self.server.public, 'podcasts', 'a.mp3'), 'wb') as f:

@@ -70,7 +70,7 @@ Put these in `.env` beside `compose.yaml`, or in the environment.
 
 When running from Python, the media folders are `BROOKSTREAM_BOOKS`, `BROOKSTREAM_MUSIC`, `BROOKSTREAM_MOVIES` and `BROOKSTREAM_SHOWS`. Also available: `BROOKSTREAM_DATA`, `BROOKSTREAM_PORT` (8790), and `BROOKSTREAM_WEB` (the browser player's folder; the repository root by default).
 
-You can also list shows by hand in `data/shows.json`, for example to follow a show that no phone has subscribed to. `"id3chapters": true` marks a show whose chapters are only in the audio's ID3 tags, so the app reads them from there. A show with a YouTube channel gets a Watch button on the episodes that have a video (matched by title and date); with `"only": true`, its other videos are listed too.
+The browser player, connected to the server, subscribes through it: those shows are kept in the record `subscriptions-browser` (the phone writes its whole list to `subscriptions`, so each keeps its own). You can also list shows by hand in `data/shows.json`, for example to follow a show that no phone has subscribed to. `"id3chapters": true` marks a show whose chapters are only in the audio's ID3 tags, so the app reads them from there. A show with a YouTube channel gets a Watch button on the episodes that have a video (matched by title and date); with `"only": true`, its other videos are listed too.
 
 ```json
 {"shows": [{"feed": "https://example.com/feed.xml", "category": "Science"},

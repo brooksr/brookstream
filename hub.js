@@ -1,6 +1,6 @@
 // When this page is served by a Brookstream server: its shows, ad-free copies, transcripts, your library,
 // and listening progress kept in step with the phone. Opened as a plain file, this does nothing.
-const hub = {token: localStorage.getItem('brookstream.token') || '', adfree: {}, progress: {}, features: []}
+const hub = {token: localStorage.getItem('brookstream.token') || '', adfree: {}, progress: {}, features: [], connected: false, list: {shows: []}, video: []}
 
 function hubHeaders(){return hub.token ? {Authorization: 'Bearer ' + hub.token} : {}}
 async function hubJson(path, options = {}){
@@ -26,7 +26,7 @@ function hubSection(){
   box.id = 'hub'
   box.innerHTML = '<h2>Your server</h2><small id="hubNote"></small>' +
     '<form id="hubLogin" style="display:none"><input id="hubToken" type="password" placeholder="Server token" aria-label="Server token" autocomplete="current-password"> <button>Connect</button></form>' +
-    '<div id="hubLibrary"></div>'
+    '<div id="hubFollowed"></div><div id="hubLibrary"></div><div id="hubWatch"></div>'
   el('#browse').before(box)
   el('#hubLogin').onsubmit = e => {
     e.preventDefault()
@@ -47,11 +47,21 @@ async function hubStart(){
     return
   }
   el('#hubLogin').style.display = 'none'
+  hub.connected = true
+  await hubShows()
+  await hubLibrary()
+  hubWatch()
+}
+
+// The server's shows, with their ad-free copies and your place in each.
+async function hubShows(){
+  const note = el('#hubNote')
   const [list, adfree, progress] = await Promise.all([
     fetch('/files/podcasts/podcasts.json').then(r => r.ok ? r.json() : {shows: []}),
     fetch('/files/podcasts/adfree/index.json?t=' + Date.now()).then(r => r.ok ? r.json() : {eps: {}}).catch(() => ({eps: {}})),
     hubJson('/api/records/progress').catch(() => null),
   ])
+  hub.list = list
   hub.adfree = adfree.eps || {}
   hub.progress = progress?.data?.progress || {}
   const fromServer = (list.shows || []).map(s => ({
@@ -73,16 +83,76 @@ async function hubStart(){
   const copies = Object.values(hub.adfree).filter(a => a.f === 1).length
   note.textContent = fromServer.length + (fromServer.length === 1 ? ' show' : ' shows') + ' from the server' + (copies ? ', ' + copies + (copies === 1 ? ' ad-free copy' : ' ad-free copies') : '') +
     '. Your place is kept in step with the phone.'
-  hubLibrary()
+  hubFollowed()
+}
+
+// Subscribing here, when connected, asks the server to follow the feed (record "subscriptions-browser"; the
+// phone's list is its own record). The server reads the feed, so publishers that block browsers work too.
+async function hubFollowList(){
+  const rec = await hubJson('/api/records/subscriptions-browser')
+  return rec?.data?.shows || []
+}
+async function hubFollowSave(list){
+  await hubJson('/api/records/subscriptions-browser', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+                                                       body: JSON.stringify({data: {shows: list}, summary: String(list.length)})})
+}
+async function hubFollow(url){
+  const list = await hubFollowList()
+  if (list.some(s => s.feed === url)) { message.textContent = 'The server already follows that feed.'; return }
+  list.push({feed: url, added: Math.floor(Date.now() / 1000)})
+  await hubFollowSave(list)
+  message.textContent = 'The server is reading the feed…'
+  // It reads feeds as soon as the list changes; look for the show for up to a minute.
+  for (let i = 0; i < 12; i++) {
+    await new Promise(r => setTimeout(r, 5000))
+    await hubShows()
+    const show = (hub.list.shows || []).find(s => s.feed === url)
+    if (show) { message.textContent = 'The server follows ' + show.title + '. The phone gets it too.'; return }
+  }
+  message.textContent = 'The server will follow it; it shows here once the server has read the feed.'
+}
+async function hubFollowed(){
+  const box = el('#hubFollowed')
+  const list = await hubFollowList().catch(() => [])
+  box.replaceChildren()
+  if (!list.length) return
+  const d = document.createElement('details')
+  const s = document.createElement('summary')
+  s.textContent = 'Followed from the browser · ' + list.length
+  d.append(s)
+  for (const f of list) {
+    const show = (hub.list.shows || []).find(x => x.feed === f.feed)
+    const row = document.createElement('div')
+    row.textContent = (show?.title || f.feed) + ' '
+    row.append(button('Stop following', async () => {
+      await hubFollowSave((await hubFollowList()).filter(x => x.feed !== f.feed))
+      message.textContent = 'The server no longer follows ' + (show?.title || 'that feed') + '.'
+      hubShows()
+    }))
+    d.append(row)
+  }
+  box.append(d)
+}
+{
+  const form = el('#subscribe'), local = form.onsubmit
+  form.onsubmit = e => {
+    e.preventDefault()
+    const url = webLink(el('#feed').value)
+    if (!hub.connected || !url) return local(e)
+    hubFollow(url).catch(err => { message.textContent = err.message })
+  }
 }
 
 async function hubLibrary(){
   if (!hub.features.includes('media')) return
   const box = el('#hubLibrary')
-  const [books, albums] = await Promise.all([
+  const [books, albums, video] = await Promise.all([
     fetch('/media/books.json').then(r => r.ok ? r.json() : {books: []}),
     fetch('/media/music/albums').then(r => r.ok ? r.json() : {albums: []}),
+    fetch('/media/video/library').then(r => r.ok ? r.json() : {items: []}),
   ])
+  hub.video = video.items || []
+  box.replaceChildren()
   function shelf(title, items, label, open){
     if (!items.length) return
     const d = document.createElement('details')
@@ -103,6 +173,91 @@ async function hubLibrary(){
     const r = await fetch('/media/music/album/' + a.id)
     if (r.ok) playAll((await r.json()).tracks.map(t => ({title: t.name + ' · ' + t.artist, url: t.url})))
   })
+  const named = v => v.name + (v.year ? ' (' + v.year + ')' : '')
+  shelf('Movies', hub.video.filter(v => v.type === 'movie'), named, hubPlayVideo)
+  shelf('Shows', hub.video.filter(v => v.type === 'show'), named, hubPlayVideo)
+}
+
+// A movie plays in the page's player; a show plays from its first episode, the rest queued.
+async function hubPlayVideo(v){
+  if (v.type === 'movie') return playEntry({title: v.name, url: v.url})
+  const r = await fetch('/media/video/library/' + v.id)
+  if (!r.ok) return
+  const eps = (await r.json()).episodes.map(e => ({title: v.name + ' · S' + e.season + 'E' + e.episode + ' ' + e.name, url: e.url}))
+  if (!eps.length) return
+  playEntry(eps[0])
+  eps.slice(1).forEach(enqueue)
+}
+
+// The Watch list: what's on your services (from TMDB, with IMDb ratings), searchable, and what's in your library.
+async function hubWatch(){
+  if (!hub.features.includes('watch')) return
+  const data = await fetch('/files/watch/watch.json').then(r => r.ok ? r.json() : null).catch(() => null)
+  if (!data?.titles?.length) return
+  const box = el('#hubWatch')
+  const labels = Object.fromEntries((data.services || []).map(s => [s.key, s.label]))
+  const mine = new Map(hub.video.filter(v => v.imdb).map(v => [v.imdb, v]))
+  const d = document.createElement('details')
+  const s = document.createElement('summary')
+  s.textContent = 'Watch · ' + data.titles.length + ' titles'
+  const find = Object.assign(document.createElement('input'), {type: 'search', placeholder: 'Search titles, people, genres'})
+  find.setAttribute('aria-label', 'Search the Watch list')
+  const pick = document.createElement('select')
+  pick.setAttribute('aria-label', 'Service')
+  for (const [value, text] of [['', 'On your services'], ...(data.services || []).map(x => [x.key, x.label]),
+                               ['library', 'In your library'], ['elsewhere', 'Not on yours']]) pick.append(new Option(text, value))
+  const kind = document.createElement('select')
+  kind.setAttribute('aria-label', 'Movies or shows')
+  for (const [value, text] of [['', 'Movies and shows'], ['movie', 'Movies'], ['tv', 'Shows']]) kind.append(new Option(text, value))
+  const list = document.createElement('ol')
+  const credit = document.createElement('small')
+  credit.textContent = 'From TMDB (this product uses the TMDB API but is not endorsed or certified by TMDB), JustWatch and IMDb.'
+  d.append(s, find, ' ', pick, ' ', kind, list, credit)
+  box.replaceChildren(d)
+  function draw(){
+    const q = find.value.trim().toLowerCase(), where = pick.value
+    const hits = data.titles.filter(t => {
+      if (kind.value && t.kind !== kind.value) return false
+      if (where === 'library') { if (!mine.has(t.imdb)) return false }
+      else if (where === 'elsewhere') { if ((t.services || []).length) return false }
+      else if (where) { if (!(t.services || []).includes(where)) return false }
+      else if (!(t.services || []).length && !q) return false
+      return !q || [t.title, ...(t.genres || []), ...(t.cast || []), ...(t.by || []), String(t.year || '')]
+        .some(x => String(x).toLowerCase().includes(q))
+    }).slice(0, 60)
+    list.replaceChildren(...hits.map(t => {
+      const li = document.createElement('li')
+      if (t.poster && data.images) {
+        const img = Object.assign(document.createElement('img'), {src: data.images + 'w92' + t.poster, alt: '', loading: 'lazy', width: 46})
+        li.append(img, ' ')
+      }
+      const b = document.createElement('b')
+      b.textContent = t.title + (t.year ? ' (' + t.year + ')' : '')
+      li.append(b)
+      const bits = [t.imdbRating ? '★ ' + t.imdbRating + ' IMDb' : '', t.rated || '',
+                    t.kind === 'tv' && t.seasons ? t.seasons + (t.seasons === 1 ? ' season' : ' seasons') : (t.runtime ? t.runtime + ' min' : ''),
+                    (t.services || []).length ? (t.services || []).map(k => labels[k] || k).join(', ')
+                                              : (t.elsewhere || []).length ? 'On ' + t.elsewhere.join(', ') : '',
+                    (t.awards || [])[0] || ''].filter(Boolean)
+      li.append(' · ' + bits.join(' · '))
+      const own = mine.get(t.imdb)
+      if (own) li.append(' ', button('Play from your library', () => hubPlayVideo(own)))
+      if (t.trailer) {
+        const a = Object.assign(document.createElement('a'), {href: 'https://www.youtube.com/watch?v=' + encodeURIComponent(t.trailer),
+                                                               target: '_blank', rel: 'noopener noreferrer', textContent: 'Trailer'})
+        li.append(' ', a)
+      }
+      if (t.overview) {
+        const p = document.createElement('small')
+        p.textContent = ' ' + t.overview
+        li.append(document.createElement('br'), p)
+      }
+      return li
+    }))
+    if (!hits.length) list.replaceChildren(Object.assign(document.createElement('li'), {textContent: 'Nothing matches.'}))
+  }
+  find.oninput = pick.onchange = kind.onchange = draw
+  draw()
 }
 
 // The ad-free copy's suggested skips and its transcript, once the copy is loaded.
