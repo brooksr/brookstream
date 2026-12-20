@@ -693,7 +693,7 @@ class AdFree:
             return
         log('on: transcripts from %s, ads found by %s' % (
             'speech-to-text (%s)' % (self.cfg.whisper_url or 'add-ons') if self.can_transcribe() else 'the publisher, when it lines up',
-            self.cfg.llm_url or 'the built-in rules'))
+            'a model (add-ons)' if type(self.addons).ask is not addons_mod.Addons.ask else self.cfg.llm_url or 'the built-in rules'))
         last_tidy = 0
         while True:
             try:
