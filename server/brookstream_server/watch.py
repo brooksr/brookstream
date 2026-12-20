@@ -3,15 +3,20 @@
     BROOKSTREAM_TMDB_KEY        a TMDB API key (v3 key or v4 read token): https://www.themoviedb.org/settings/api
     BROOKSTREAM_WATCH_REGION    where you watch, as a country code (default US)
     BROOKSTREAM_WATCH_SERVICES  which of SERVICES you have, comma-separated (default: all of them)
+    BROOKSTREAM_WATCH_PAGES     pages of 20 titles per service and kind, most popular first (default 25; 500 lists
+                                everything with MIN_VOTES votes, which takes far longer the first time)
+    BROOKSTREAM_WATCH_IMDB      off: no IMDb ratings (ratings.py)
+    BROOKSTREAM_WATCH_AWARDS    off, oscars (only), or on (default: Oscars plus Wikidata's other awards)
 
 Writes public/watch/watch.json weekly (the app's Watch tab reads it): for each service, its most popular titles
-with enough votes, each with genres, rating, cast, trailer, IMDb id and which of your services carry it, plus
-popular titles none of them carry ("elsewhere": where else they stream). Availability is JustWatch's data,
-through TMDB.
+with enough votes, each with genres, rating, cast, trailer, IMDb id, IMDb rating, awards and which of your
+services carry it, plus popular and well-rated titles none of them carry ("elsewhere": where else they stream).
+Availability is JustWatch's data, through TMDB.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 """
 import concurrent.futures
+import gzip
 import json
 import os
 import re
@@ -21,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import catalog
+from . import catalog, ratings
 
 API = 'https://api.themoviedb.org/3'
 ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability by JustWatch.'
@@ -43,7 +48,12 @@ SERVICES = [
 ]
 MIN_VOTES = 50
 PAGES = 25           # per service and kind: 500 titles, most popular first
-ELSEWHERE_PAGES = 5
+# Not on your services: the most popular (pages of 20) and the best rated (BEST_VOTES+ votes), kept when
+# none of your services carry them.
+ELSEWHERE_PAGES = {'movie': (25, 15), 'tv': (10, 5)}
+ELSEWHERE_VOTES = 300
+BEST_VOTES = 2000
+MAX_PAGES = 500      # TMDB's limit for discover
 OVERVIEW = 400
 CAST = 5
 CACHE_DAYS = 6
@@ -124,8 +134,13 @@ class Tmdb:
 
 
 class Catalogue:
-    def __init__(self, data, env=os.environ, opener=None):
+    def __init__(self, data, env=os.environ, opener=None, data_opener=None):
         key = env.get('BROOKSTREAM_TMDB_KEY', '')
+        self.pages = max(1, min(MAX_PAGES, int(env.get('BROOKSTREAM_WATCH_PAGES', PAGES))))
+        self.imdb = env.get('BROOKSTREAM_WATCH_IMDB', 'on') != 'off'
+        self.awards = env.get('BROOKSTREAM_WATCH_AWARDS', 'on')
+        self.data_opener = data_opener            # url -> bytes, for the ratings and awards files (tests)
+        self.ratings_cache = os.path.join(data, 'cache', 'ratings')
         self.region = env.get('BROOKSTREAM_WATCH_REGION', 'US').upper()
         chosen = [s.strip().lower() for s in env.get('BROOKSTREAM_WATCH_SERVICES', '').split(',') if s.strip()]
         self.services = [s for s in SERVICES if not chosen or s[0] in chosen]
@@ -162,7 +177,7 @@ class Catalogue:
                       sort_by='popularity.desc', **{'vote_count.gte': MIN_VOTES})
         found = []
         first = self.tmdb.get('/discover/' + kind, page=1, **params) or {}
-        pages = min(first.get('total_pages', 1), PAGES)
+        pages = min(first.get('total_pages', 1), self.pages)
         with concurrent.futures.ThreadPoolExecutor(6) as pool:
             rest = list(pool.map(lambda p: self.tmdb.get('/discover/' + kind, page=p, **params) or {}, range(2, pages + 1)))
         for data in [first] + rest:
@@ -234,18 +249,39 @@ class Catalogue:
                 ids = [p for p, k in self.providers.items() if k == key]
                 if ids:
                     listed += [i for i in self._discover(kind, ids) if i not in listed]
-            base = dict(watch_region=self.region, include_adult='false', sort_by='popularity.desc', **{'vote_count.gte': 300})
-            for p in range(1, ELSEWHERE_PAGES + 1):
-                listed += [r['id'] for r in (self.tmdb.get('/discover/' + kind, page=p, **base) or {}).get('results', []) if r['id'] not in listed]
+            popular, best = ELSEWHERE_PAGES[kind]
+            base = dict(watch_region=self.region, include_adult='false', **{'vote_count.gte': ELSEWHERE_VOTES})
+            jobs = [dict(base, sort_by='popularity.desc', page=p) for p in range(1, popular + 1)]
+            jobs += [dict(base, sort_by='vote_average.desc', page=p, **{'vote_count.gte': BEST_VOTES}) for p in range(1, best + 1)]
+            with concurrent.futures.ThreadPoolExecutor(6) as pool:
+                for data in pool.map(lambda j: self.tmdb.get('/discover/' + kind, **j) or {}, jobs):
+                    listed += [r['id'] for r in data.get('results', [])]
             listed = list(dict.fromkeys(listed))
             with concurrent.futures.ThreadPoolExecutor(6) as pool:
                 titles += [t for t in pool.map(lambda i: self.title(kind, i), listed) if t]
+        self._rate(titles)
         titles.sort(key=lambda x: -x['popularity'])
         data = {'updated': int(time.time()), 'images': 'https://image.tmdb.org/t/p/', 'region': self.region,
                 'attribution': ATTRIBUTION,
                 'services': [{'key': k, 'label': label} for k, label, _ in self.services], 'titles': titles}
         catalog.write_json(self.out, data)
+        # A gzipped copy (about a third the size), served to clients that take it while it's the newer file.
+        tmp = self.out + '.gz.part'
+        with gzip.open(tmp, 'wt', encoding='utf-8', compresslevel=9) as f:
+            json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+        os.replace(tmp, self.out + '.gz')
         return len(titles)
+
+    def _rate(self, titles):
+        """IMDb ratings and awards onto [titles], by IMDb id (ratings.py)."""
+        os.makedirs(self.ratings_cache, exist_ok=True)
+        scores = ratings.imdb_ratings(self.ratings_cache, self.data_opener) if self.imdb else {}
+        prizes = ratings.awards(self.ratings_cache, self.awards == 'on', self.data_opener) if self.awards != 'off' else {}
+        for t in titles:
+            if t['imdb'] in scores:
+                t['imdbRating'], t['imdbVotes'] = scores[t['imdb']]
+            if prizes.get(t['imdb']):
+                t['awards'] = prizes[t['imdb']]
 
     def search(self, q):
         """Titles matching [q], in watch.json's format (the app's Watch search, beyond the list)."""

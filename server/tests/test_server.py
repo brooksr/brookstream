@@ -50,9 +50,61 @@ class CatalogTest(unittest.TestCase):
             full = json.load(open(os.path.join(out, 'shows', show['id'] + '.json')))
             self.assertEqual(full['eps'][0]['x'], 'All about brakes.')
             self.assertEqual(json.load(open(os.path.join(out, 'adfree', 'index.json'))), {'eps': {}})
+            # Add-ons see each show's episodes before they're written.
+            from brookstream_server.addons import Addons
+
+            class Mark(Addons):
+                def episodes(self, show, eps, out):
+                    eps[0]['e'] = 1
+                    return eps
+            catalog.build([{'feed': FEED_URL, 'id3chapters': True}], out, fake_fetch, addons=Mark())
+            self.assertEqual(json.load(open(os.path.join(out, 'shows', show['id'] + '.json')))['eps'][0]['e'], 1)
+            row = json.load(open(os.path.join(out, 'podcasts.json')))['shows'][0]
+            self.assertEqual((row['eps'][0]['e'], row['id3chapters']), (1, True))    # the app reads ID3 chapters itself
             # Unfollowed shows' files go.
             catalog.build([], out, fake_fetch)
             self.assertFalse(os.path.exists(os.path.join(out, 'shows', show['id'] + '.json')))
+
+
+class YoutubeTest(unittest.TestCase):
+    CHANNEL = 'UCpeartrolley01'
+    ATOM = b"""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015"
+      xmlns:media="http://search.yahoo.com/mrss/">
+     <entry><yt:videoId>vidbrakes01</yt:videoId><title>Pear Trolley Hour - Brakes and Brake Shoes (full episode)</title>
+      <link href="https://www.youtube.com/watch?v=vidbrakes01"/><published>2025-12-02T12:00:00+00:00</published>
+      <media:group><media:description>Brakes.</media:description><media:community><media:statistics views="10"/></media:community></media:group></entry>
+     <entry><yt:videoId>vidbonus001</yt:videoId><title>Bonus: the depot tour</title>
+      <link href="https://www.youtube.com/watch?v=vidbonus001"/><published>2025-12-03T12:00:00+00:00</published>
+      <media:group><media:description>A walk round.</media:description><media:community><media:statistics views="4"/></media:community></media:group></entry>
+     <entry><yt:videoId>vidshort001</yt:videoId><title>Short</title>
+      <link href="https://www.youtube.com/shorts/vidshort001"/><published>2025-12-03T13:00:00+00:00</published></entry>
+     <entry><yt:videoId>vidlater001</yt:videoId><title>Live next week</title>
+      <link href="https://www.youtube.com/watch?v=vidlater001"/><published>2025-12-04T12:00:00+00:00</published>
+      <media:group><media:community><media:statistics views="0"/></media:community></media:group></entry>
+    </feed>"""
+
+    def test_videos_match_episodes_and_only_lists_the_rest(self):
+        from brookstream_server import youtube
+
+        def fetch(url, timeout=30):
+            if 'channel_id=' + self.CHANNEL in url:
+                return self.ATOM
+            return fake_fetch(url, timeout)
+
+        page = lambda vid: b'"isUpcoming":true' if vid == 'vidlater001' else b''
+        eps = catalog.parse(FEED)['eps']
+        eps[0]['t'] = 'Episode 2: Brakes and brake shoes'
+        with tempfile.TemporaryDirectory() as out:
+            show = {'id': 'pear', 'youtube': {'channel': self.CHANNEL, 'only': True}}
+            got = youtube.videos(show, [dict(e) for e in eps], out, fetch, catalog.ep_id, catalog.text, page)
+            self.assertEqual(next(e for e in got if e['t'].startswith('Episode 2'))['v'], 'vidbrakes01')
+            extra = [e for e in got if e.get('yt')]
+            self.assertEqual([(e['v'], e['u']) for e in extra], [('vidbonus001', '')])   # no Short, nothing not yet aired
+            self.assertEqual(len(json.load(open(os.path.join(out, 'youtube', 'pear.json')))), 2)
+            # Without "only", just the matches; with no channel, nothing changes.
+            show['youtube']['only'] = False
+            self.assertFalse(any(e.get('yt') for e in youtube.videos(show, [dict(e) for e in eps], out, fetch, catalog.ep_id, catalog.text, page)))
+            self.assertEqual(youtube.videos({'id': 'x'}, eps, out, fetch, catalog.ep_id, catalog.text), eps)
 
 
 class HttpTest(unittest.TestCase):
@@ -110,6 +162,24 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(self.call('/files/podcasts/a.mp3', headers={'Range': 'bytes=20-'}, token='')[0], 416)
         self.assertEqual(self.call('/files/../records/progress.json', token='')[0], 404)
         self.assertEqual(self.call('/files/%2e%2e/records/progress.json', token='')[0], 404)
+
+    def test_a_gzipped_copy_goes_to_clients_that_take_it(self):
+        import gzip
+        import time as _time
+        folder = os.path.join(self.server.public, 'watch')
+        os.makedirs(folder, exist_ok=True)
+        plain = os.path.join(folder, 'watch.json')
+        with open(plain, 'w') as f:
+            f.write('{"titles": []}')
+        with open(plain + '.gz', 'wb') as f:
+            f.write(gzip.compress(b'{"titles": []}'))
+        code, body, h = self.call('/files/watch/watch.json', headers={'Accept-Encoding': 'gzip'}, token='')
+        self.assertEqual((code, h['Content-Encoding'], gzip.decompress(body)), (200, 'gzip', b'{"titles": []}'))
+        self.assertIn('application/json', h['Content-Type'])
+        self.assertEqual(self.call('/files/watch/watch.json', token='')[1], b'{"titles": []}')       # no gzip asked for
+        later = _time.time() + 5
+        os.utime(plain, (later, later))                                                               # a newer list: not the old .gz
+        self.assertIsNone(self.call('/files/watch/watch.json', headers={'Accept-Encoding': 'gzip'}, token='')[2]['Content-Encoding'])
 
 
 if __name__ == '__main__':

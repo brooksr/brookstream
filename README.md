@@ -99,7 +99,7 @@ Loading a different recording clears the skip file and turns automatic skipping 
 
 Optional, and it adds the most. It runs as one container (standard-library Python plus ffmpeg) and does these things:
 - reads your shows' feeds and keeps progress in step across phones and browsers
-- makes ad-free copies with chapters and transcripts, using a local model through any OpenAI-compatible endpoint (llama.cpp, MLX, LM Studio…) or cautious built-in rules
+- makes ad-free copies with chapters and transcripts: it transcribes each episode (with a speech-to-text server you run, or its own) and a local model reads it through any OpenAI-compatible endpoint (llama.cpp, MLX, LM Studio…), or cautious built-in rules do
 - serves your own audiobooks, music, movies and shows from folders
 - builds the Watch list from your TMDB key
 - hosts the browser player at its own address
@@ -117,7 +117,7 @@ Then, in the app, open **Settings → Server**, enter `http://<server address>:8
 - **Android app:** no account, analytics or third-party tracking. It talks only to the feed, directory, radio and news hosts you use, and to a server you configure. Listening history stays on the phone unless you set up a server. The server token is kept encrypted with a key in the Android Keystore.
 - **Server:**
   - Your progress and subscriptions stay in its data folder.
-  - It contacts only these: the feed and artwork hosts of the shows you follow, TMDB (if you give it a key), and the model and speech-to-text endpoints you configure.
+  - It contacts only these: the feed and artwork hosts of the shows you follow (and the YouTube channel feeds of shows you list with one), TMDB, IMDb's ratings file, the Oscars list on GitHub and Wikidata (for the Watch list, if you give it a TMDB key), and the model and speech-to-text endpoints you configure.
 - **Browser player:**
   - There is no backend, no analytics and no third-party script. The page talks only to the feed and media hosts you choose.
   - Feed requests are sent without cookies and without a referrer.

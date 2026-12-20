@@ -23,6 +23,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, adfree, backup, catalog, media, watch
+from . import addons as addons_mod
 from .store import Store
 
 MAX_BODY = 8 * 1024 * 1024
@@ -31,9 +32,10 @@ MAX_BODY = 8 * 1024 * 1024
 class Server:
     WEB_FILES = ('index.html', 'library.js', 'ranges.js', 'detector.js', 'hub.js')
 
-    def __init__(self, data, token='', refresh_minutes=30, fetcher=catalog.fetch, env=None, web=None):
+    def __init__(self, data, token='', refresh_minutes=30, fetcher=catalog.fetch, env=None, web=None, addons=None):
         env = os.environ if env is None else env
         self.data = os.path.abspath(data)
+        self.addons = addons or addons_mod.load(env.get('BROOKSTREAM_ADDONS', ''), self.data)
         self.public = os.path.join(self.data, 'public')
         self.store = Store(os.path.join(self.data, 'records'))
         self.token = token
@@ -42,7 +44,7 @@ class Server:
         self.wake = threading.Event()
         self.last_build = 0
         os.makedirs(self.public, exist_ok=True)
-        self.adfree = adfree.AdFree(self, adfree.Config(env), fetcher)
+        self.adfree = adfree.AdFree(self, adfree.Config(env), fetcher, self.addons)
         self.watch = watch.Catalogue(self.data, env)
         self.media = media.Library(self.data, env, self.watch.tmdb)
         self.backup_keep = int(env.get('BROOKSTREAM_BACKUP_KEEP', backup.KEEP_DEFAULT))
@@ -77,7 +79,7 @@ class Server:
         return out
 
     def refresh(self):
-        n = catalog.build(self.shows(), os.path.join(self.public, 'podcasts'), self.fetcher)
+        n = catalog.build(self.shows(), os.path.join(self.public, 'podcasts'), self.fetcher, addons=self.addons)
         self.last_build = int(time.time())
         return n
 
@@ -247,6 +249,13 @@ class Server:
                 inside = root is None or os.path.realpath(full).startswith(os.path.realpath(root) + os.sep)
                 if not inside or not os.path.isfile(full):
                     return self.send_json(404, {'error': 'not found'})
+                kind = mimetypes.guess_type(full)[0] or 'application/octet-stream'
+                # A big list with a gzipped copy beside it (watch.json.gz) goes compressed to clients that take it.
+                gz = full + '.gz'
+                packed = ('gzip' in self.headers.get('Accept-Encoding', '') and not self.headers.get('Range')
+                          and os.path.isfile(gz) and os.path.getmtime(gz) >= os.path.getmtime(full))
+                if packed:
+                    full = gz
                 size = os.path.getsize(full)
                 start, end = 0, size - 1
                 rng = self.headers.get('Range', '')
@@ -267,7 +276,9 @@ class Server:
                         return
                     end = min(end, size - 1)
                 self.send_response(206 if partial else 200)
-                kind = mimetypes.guess_type(full)[0] or 'application/octet-stream'
+                if packed:
+                    self.send_header('Content-Encoding', 'gzip')
+                    self.send_header('Vary', 'Accept-Encoding')
                 if kind == 'application/json':
                     kind += '; charset=utf-8'
                 self.send_header('Content-Type', kind)

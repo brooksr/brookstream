@@ -12,7 +12,8 @@ services:
       BROOKSTREAM_TOKEN: ${BROOKSTREAM_TOKEN:?set BROOKSTREAM_TOKEN in .env}
       BROOKSTREAM_REFRESH_MINUTES: ${BROOKSTREAM_REFRESH_MINUTES:-30}
       # Ad-free copies: a model through any OpenAI-compatible endpoint (llama-server, MLX, LM Studio, vLLM…),
-      # and speech-to-text for shows without published transcripts. Without a model, cautious built-in rules.
+      # and speech-to-text of each episode (a server you run; "local" needs faster-whisper, which this image
+      # leaves out). Without a model, cautious built-in rules.
       BROOKSTREAM_LLM_URL: ${BROOKSTREAM_LLM_URL:-}
       BROOKSTREAM_LLM_MODEL: ${BROOKSTREAM_LLM_MODEL:-}
       BROOKSTREAM_LLM_KEY: ${BROOKSTREAM_LLM_KEY:-}
@@ -20,10 +21,19 @@ services:
       BROOKSTREAM_LLM_CHUNK_MINUTES: ${BROOKSTREAM_LLM_CHUNK_MINUTES:-20}
       BROOKSTREAM_WHISPER_URL: ${BROOKSTREAM_WHISPER_URL:-}
       BROOKSTREAM_WHISPER_MODEL: ${BROOKSTREAM_WHISPER_MODEL:-whisper-1}
+      BROOKSTREAM_ADFREE_AHEAD: ${BROOKSTREAM_ADFREE_AHEAD:-1}
+      BROOKSTREAM_ADFREE_AHEAD_SHOWS: ${BROOKSTREAM_ADFREE_AHEAD_SHOWS:-all}
+      BROOKSTREAM_ADFREE_HOURS: ${BROOKSTREAM_ADFREE_HOURS:-}
+      BROOKSTREAM_ADFREE_KEEP: ${BROOKSTREAM_ADFREE_KEEP:-150}
       # The Watch list (your own TMDB key) and which services you have.
       BROOKSTREAM_TMDB_KEY: ${BROOKSTREAM_TMDB_KEY:-}
       BROOKSTREAM_WATCH_REGION: ${BROOKSTREAM_WATCH_REGION:-US}
       BROOKSTREAM_WATCH_SERVICES: ${BROOKSTREAM_WATCH_SERVICES:-}
+      BROOKSTREAM_WATCH_PAGES: ${BROOKSTREAM_WATCH_PAGES:-25}
+      BROOKSTREAM_WATCH_IMDB: ${BROOKSTREAM_WATCH_IMDB:-on}
+      BROOKSTREAM_WATCH_AWARDS: ${BROOKSTREAM_WATCH_AWARDS:-on}
+      # Your own add-ons (module:Class), with the module in the data folder's addons/.
+      BROOKSTREAM_ADDONS: ${BROOKSTREAM_ADDONS:-}
       # Your own media, mounted read-only below.
       BROOKSTREAM_BOOKS: /media/books
       BROOKSTREAM_MUSIC: /media/music

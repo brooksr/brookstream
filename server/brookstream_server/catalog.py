@@ -6,6 +6,7 @@ Reads every show's RSS feed and writes, under OUT (served at /files/podcasts/):
   shows/<id>.json    one show's newest 100 episodes
   art/<id>.jpg       300 px cover art (fetched once; delete one to refetch)
   adfree/index.json  ad-free copies (empty until the ad-free pass exists)
+  youtube/<id>.json  the videos of shows listed with a YouTube channel (youtube.py)
 
 Episode IDs are the first 12 hex digits of the SHA-1 of the episode's <guid> (or its audio URL when there
 is no guid). The Android app computes the same IDs, so progress matches whichever side read the feed.
@@ -23,6 +24,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 from . import __version__
+from . import youtube
 
 UA = 'Brookstream-Server/%s (podcast reader; +https://github.com/brooksr/brookstream)' % __version__
 ITUNES = '{http://www.itunes.com/dtds/podcast-1.0.dtd}'
@@ -165,7 +167,7 @@ def art(show, out, fetcher=fetch):
     return True
 
 
-def one(show, out, fetcher=fetch):
+def one(show, out, fetcher=fetch, addons=None):
     path = os.path.join(out, 'shows', show['id'] + '.json')
     try:
         feed = parse(fetcher(show['feed']))
@@ -178,6 +180,9 @@ def one(show, out, fetcher=fetch):
             return None
     if not show.get('art') and feed['image']:
         show['art'] = feed['image']
+    feed['eps'] = youtube.videos(show, feed['eps'], out, fetcher, ep_id, text)
+    if addons is not None:
+        feed['eps'] = addons.episodes(show, feed['eps'], out)
     data = {
         'id': show['id'],
         'title': show.get('title') or feed['title'],
@@ -205,13 +210,13 @@ def normalize(shows):
     return out
 
 
-def build(shows, out, fetcher=fetch, workers=8):
+def build(shows, out, fetcher=fetch, workers=8, addons=None):
     """Reads every feed and writes podcasts.json. Returns the number of shows listed."""
     shows = normalize(shows)
     os.makedirs(os.path.join(out, 'shows'), exist_ok=True)
     started = time.time()
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(lambda s: one(s, out, fetcher), shows))
+        results = list(pool.map(lambda s: one(s, out, fetcher, addons), shows))
         arts = list(pool.map(lambda s: art(s, out, fetcher), shows))
     index = []
     for show, data, has_art in zip(shows, results, arts):
@@ -228,9 +233,11 @@ def build(shows, out, fetcher=fetch, workers=8):
             'art': 'art/' + show['id'] + '.jpg' if has_art else '',
             'newest': eps[0]['d'] if eps else 0,
             'count': len(eps),
-            'eps': [dict({k: e[k] for k in ('id', 't', 'd', 's', 'u', 'c', 'tr', 'tt') if k in e},
+            **({'id3chapters': True} if show.get('id3chapters') else {}),   # chapters only in the audio's ID3 tags
+            # The newest episodes with audio, and the 2 newest YouTube-only videos.
+            'eps': [dict({k: e[k] for k in ('id', 't', 'd', 's', 'u', 'c', 'tr', 'tt', 'e', 'v', 'yt') if k in e},
                          **({'x': e['x'][:ROW_DESC]} if e.get('x') else {}))
-                    for e in eps[:LATEST]],
+                    for e in [x for x in eps if not x.get('yt')][:LATEST] + [x for x in eps if x.get('yt')][:2]],
         })
     write_json(os.path.join(out, 'podcasts.json'), {'updated': int(time.time()), 'shows': index})
     adfree = os.path.join(out, 'adfree', 'index.json')

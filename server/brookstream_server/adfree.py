@@ -3,15 +3,17 @@
 For each episode worth doing (one the app asked for, one someone is playing, and the newest of each show):
 
 1. Download the audio.
-2. Get a timed transcript: the publisher's own (Podcasting 2.0) when the feed has one, otherwise from a
-   speech-to-text server you run that speaks OpenAI's /audio/transcriptions (whisper.cpp's server,
-   faster-whisper-server/speaches, or a hosted one).
+2. Transcribe the downloaded audio: a speech-to-text server you run that speaks OpenAI's
+   /audio/transcriptions (whisper.cpp's server, faster-whisper-server/speaches, or a hosted one), or the
+   built-in faster-whisper (stt.py). The audio itself is transcribed because ads inserted into the
+   download aren't in a publisher's transcript, whose times then run minutes behind the audio. A
+   publisher's transcript (Podcasting 2.0) is used only with no speech-to-text, when it lines up.
 3. Find the ads: a language model through any OpenAI-compatible /chat/completions endpoint (llama.cpp's
    llama-server, MLX, LM Studio, vLLM, or a hosted one) reads the numbered transcript and returns the ads,
    chapters and a summary. With no model configured, the conservative rules in rules.py are used.
-4. Safety: losing the show is worse than hearing an ad. Ranges must be 8 s to 5 min, unsure ones are only
-   offered as "maybe" (the app shows a Skip button), and if the cuts would remove over a third of the
-   episode nothing is cut.
+4. Safety: losing the show is worse than hearing an ad. An ad must be 8 s to 5 min (a break of several, up
+   to 15 min), unsure ones are only offered as "maybe" (the app shows a Skip button; a break is as sure as its
+   ads on average), and if the cuts would remove over a third of the episode nothing is cut.
 5. Cut with ffmpeg into podcasts/adfree/<id>.mp3, and write podcasts/adfree/<id>.extras.json (chapters,
    transcript, summary in the copy's time) and the index the app reads:
 
@@ -31,18 +33,24 @@ import threading
 import time
 import urllib.request
 
-from . import catalog, rules, transcripts
+from . import addons as addons_mod, catalog, rules, stt, transcripts
 
-MIN_AD, MAX_AD = 8.0, 300.0
+MIN_AD, MAX_AD = 8.0, 300.0    # one ad
+MAX_BREAK = 900.0         # several ads back to back (one 9-minute run ended a real episode)
 MAX_SHARE = 0.34          # cutting more than this of an episode means something's wrong: cut nothing
 SURE = 0.75               # model confidence needed to cut; below, it's only offered as "maybe"
 JOIN = 3.0
 OVERLAP = 6 * 60.0        # between transcript windows: longer than the longest ad (MAX_AD)
 WHISPER_PIECE = 30 * 60   # seconds of audio per speech-to-text request
+SENTENCE = 8.0            # speech-to-text phrases are joined into sentences up to this long
+LINES_UP = 45.0           # a publisher transcript ending further than this from the audio's end doesn't line up
 KEEP_COPIES = 150
 MAX_TRIES = 3
+RETRY = 30 * 60           # after a failure or a Later, before trying again (5 min if it's playing)
 PLAYING = 20 * 60
 AHEAD_DAYS = 3
+LISTENED_DAYS = 60        # 'listened' shows: 2+ episodes heard (finished, or 5+ min in) this recently
+DROP_DAYS = 3             # a copy goes this long after its episode was finished
 MAX_AUDIO = 600 * 1024 * 1024
 
 
@@ -59,10 +67,21 @@ class Config:
         self.llm_max_tokens = int(env.get('BROOKSTREAM_LLM_MAX_TOKENS', '12000'))
         # Minutes of transcript per model request; long episodes are read in overlapping windows.
         self.llm_chunk_minutes = max(8, int(env.get('BROOKSTREAM_LLM_CHUNK_MINUTES', '20')))
+        # An OpenAI-compatible speech-to-text server, or "local": the built-in faster-whisper (stt.py).
         self.whisper_url = env.get('BROOKSTREAM_WHISPER_URL', '').rstrip('/')
-        self.whisper_model = env.get('BROOKSTREAM_WHISPER_MODEL', 'whisper-1')
+        self.whisper_local = self.whisper_url == 'local'
+        self.whisper_model = env.get('BROOKSTREAM_WHISPER_MODEL') or 'whisper-1'
+        if self.whisper_local and self.whisper_model == 'whisper-1':      # the API's name for it, not a local model
+            self.whisper_model = stt.DEFAULT_MODEL
         self.whisper_key = env.get('BROOKSTREAM_WHISPER_KEY', '')
         self.ahead = int(env.get('BROOKSTREAM_ADFREE_AHEAD', '1'))      # newest episodes per show, done before they're played
+        # Which shows get that: all, or only the ones you listen to (2+ episodes heard in 60 days).
+        self.ahead_shows = env.get('BROOKSTREAM_ADFREE_AHEAD_SHOWS', 'all')
+        # Local hours for the ahead-of-time work, e.g. "3-6" (while the model's machine is otherwise idle);
+        # what's played or asked for is always done at once.
+        h = re.fullmatch(r'\s*(\d{1,2})\s*-\s*(\d{1,2})\s*', env.get('BROOKSTREAM_ADFREE_HOURS', ''))
+        self.hours = (int(h.group(1)), int(h.group(2))) if h else None
+        self.keep = int(env.get('BROOKSTREAM_ADFREE_KEEP', str(KEEP_COPIES)))
         self.enabled = env.get('BROOKSTREAM_ADFREE', 'on') != 'off' and bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))
 
 
@@ -121,15 +140,35 @@ def to_clean(cuts, t):
 
 # ---------- transcripts ----------
 
-def publisher_lines(ep, fetch=catalog.fetch):
+def segment_lines(segments):
+    """Speech-to-text phrases [(start, end, text)] -> transcript lines [(start, text)]: phrases joined into
+    sentences of up to SENTENCE seconds, times as given (an ad then ends exactly where the next sentence starts)."""
+    out = []
+    for seg in segments:
+        start, text = float(seg[0]), re.sub(r'^Speaker \d+:?\s+', '', str(seg[-1]).strip())     # a turbo-model habit
+        if not text:
+            continue
+        if out and start - out[-1][0] < SENTENCE and not re.search(r'[.!?]["”]?$', out[-1][1]):
+            out[-1][1] += ' ' + text
+        else:
+            out.append([round(start, 2), text])
+    return [tuple(x) for x in out]
+
+
+def publisher_lines(ep, total, fetch=catalog.fetch):
+    """The publisher's timed transcript, if it keeps time with this download: one made before ads were
+    inserted is minutes behind the audio by the end (and has none of those ads)."""
     if not ep.get('tr') or ep.get('tt') not in ('vtt', 'srt', 'json'):
         return None
     tr = transcripts.transcript(ep['tt'], ep['tr'], fetch)
-    return [(ln['t'], ln['x']) for ln in tr['lines'] if ln.get('x')] or None
+    lines = [(ln['t'], ln['x']) for ln in tr['lines'] if ln.get('x')]
+    if not lines or not total - LINES_UP <= lines[-1][0] <= total:
+        return None
+    return lines
 
 
-def whisper_lines(cfg, path, total=None):
-    """[(start, text)] from an OpenAI-compatible transcription server, sent in 30-minute pieces so a
+def whisper_segments(cfg, path, total=None):
+    """[(start, end, text)] from an OpenAI-compatible transcription server, sent in 30-minute pieces so a
     three-hour episode never has to fit in the server's memory at once."""
     total = total if total is not None else duration(path)
     if total <= WHISPER_PIECE * 1.1:
@@ -141,15 +180,26 @@ def whisper_lines(cfg, path, total=None):
             piece = os.path.join(folder, 'piece.mp3')
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', '%.3f' % start, '-t', str(WHISPER_PIECE), '-i', path,
                             '-vn', '-ac', '1', '-c:a', 'libmp3lame', '-b:a', '64k', piece], check=True, timeout=900)
-            out += [(round(start + t, 2), x) for t, x in whisper_piece(cfg, piece) or []]
+            out += [(round(start + s, 2), round(start + e, 2), x) for s, e, x in whisper_piece(cfg, piece) or []]
             start += WHISPER_PIECE
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return out or None
 
 
+def transcribe(cfg, path, total, addons=None, urgent=False, ep=None):
+    """[(start, end, text)] of the audio, or None with no speech-to-text: the add-ons' own way, else the
+    built-in engine, else the configured server."""
+    segs = addons.transcribe(ep or {}, path, total, urgent) if addons else None
+    if segs is None and cfg.whisper_local:
+        segs = stt.segments(path, cfg.whisper_model)
+    elif segs is None and cfg.whisper_url:
+        segs = whisper_segments(cfg, path, total)
+    return segs
+
+
 def whisper_piece(cfg, path):
-    """[(start, text)] for one audio file (verbose_json segments)."""
+    """[(start, end, text)] for one audio file (verbose_json segments)."""
     boundary = '----brookstream%d' % time.time_ns()
     with open(path, 'rb') as f:
         audio = f.read()
@@ -164,7 +214,8 @@ def whisper_piece(cfg, path):
     req = urllib.request.Request(cfg.whisper_url + '/audio/transcriptions', data=body, headers=headers)
     with urllib.request.urlopen(req, timeout=3600) as r:
         data = json.loads(r.read())
-    return [(round(float(s['start']), 2), s['text'].strip()) for s in data.get('segments', []) if s.get('text', '').strip()] or None
+    return [(round(float(s['start']), 2), round(float(s.get('end', s['start'])), 2), s['text'].strip())
+            for s in data.get('segments', []) if s.get('text', '').strip()] or None
 
 
 # ---------- finding the ads ----------
@@ -359,16 +410,22 @@ def find_ads(cfg, lines, total, ask=None):
 
 
 def plan(ads, total):
-    """Model or rule ranges -> (cuts in the original, maybes in the original), after the safety rules."""
-    ranges = sorted((max(0.0, a[0]), min(total, a[1]), a[2], a[3]) for a in ads if a[1] > a[0])
-    merged = []
+    """Model or rule ranges -> (cuts in the original, maybes in the original), after the safety rules.
+
+    Ads back to back are one break, as sure as its ads are on average (by length): one unsure spot in a
+    sure break (a charity appeal between sponsors) doesn't leave the whole break in, and one sure line
+    doesn't carry a long unsure stretch. A single ad over MAX_AD isn't believed; a break may be longer."""
+    ranges = sorted((max(0.0, a[0]), min(total, a[1]), a[2], a[3]) for a in ads if 0 < a[1] - a[0] <= MAX_AD)
+    merged = []                       # [start, end, kind, sure * seconds, seconds]
     for s, e, k, p in ranges:
         if merged and s - merged[-1][1] <= JOIN:
-            ps, pe, pk, pp = merged[-1]
-            merged[-1] = (ps, max(pe, e), pk, min(pp, p))
+            m = merged[-1]
+            new = max(0.0, e - max(s, m[1]))          # overlapping ads count once
+            m[1], m[3], m[4] = max(m[1], e), m[3] + p * new, m[4] + new
         else:
-            merged.append((s, e, k, p))
-    ok = [r for r in merged if MIN_AD <= r[1] - r[0] <= MAX_AD]
+            merged.append([s, e, k, p * (e - s), e - s])
+    merged = [(s, e, k, ps / n if n else 0.0) for s, e, k, ps, n in merged]
+    ok = [r for r in merged if MIN_AD <= r[1] - r[0] <= MAX_BREAK]
     cuts = [(s, e, k) for s, e, k, p in ok if p >= SURE]
     maybe = [(s, e, k) for s, e, k, p in ok if p < SURE]
     if sum(e - s for s, e, _ in cuts) > MAX_SHARE * total:
@@ -379,12 +436,15 @@ def plan(ads, total):
 # ---------- the worker ----------
 
 class AdFree:
-    def __init__(self, server, cfg=None, fetch=catalog.fetch):
+    def __init__(self, server, cfg=None, fetch=catalog.fetch, addons=None):
         self.server = server
         self.cfg = cfg or Config()
         self.fetch = fetch
+        self.addons = addons or addons_mod.Addons()
         self.folder = os.path.join(server.public, 'podcasts', 'adfree')
         self.state_path = os.path.join(server.data, 'adfree-state.json')
+        self.log_path = os.path.join(server.data, 'adfree-log.jsonl')        # one line per episode: what it took
+        self.words = os.path.join(server.data, 'cache', 'adfree-words')      # transcripts kept until the episode is done
         self.lock = threading.Lock()
         os.makedirs(self.folder, exist_ok=True)
 
@@ -409,44 +469,122 @@ class AdFree:
                     out[ep['id']] = (show.get('id', name[:-5]), ep)
         return out
 
+    def record(self, key):
+        """A record the apps write: the add-ons' copy if they keep it elsewhere, else the server's."""
+        rec = self.addons.record(key)
+        return rec if rec is not None else (self.server.store.read(key) or {})
+
+    def playing(self, now=None):
+        """Episode ids being played now, most recent first."""
+        now = now or time.time()
+        prog = self.record('progress').get('data', {}).get('progress', {})
+        return [k for k, p in sorted(prog.items(), key=lambda kv: -kv[1][3]) if len(p) > 3 and now - p[3] < PLAYING and not p[2]]
+
+    def listened(self, prog, now):
+        """Show ids with 2+ episodes heard (finished, or 5+ minutes in) in the last LISTENED_DAYS."""
+        heard = {}
+        for eid, p in prog.items():
+            if len(p) > 4 and now - p[3] < LISTENED_DAYS * 86400 and (p[2] or p[0] > 300):
+                heard.setdefault(p[4], set()).add(eid)
+        return {sid for sid, eps in heard.items() if len(eps) >= 2}
+
+    def ahead_now(self, now):
+        if not self.cfg.hours:
+            return True
+        start, end = self.cfg.hours
+        h = time.localtime(now).tm_hour
+        return start <= h < end if start <= end else (h >= start or h < end)
+
     def queue(self, now=None):
-        """Episode ids to do, most wanted first: being played, asked for, then the newest of each show."""
+        """Episode ids to do, most wanted first: being played, asked for, then the newest of each show
+        (of the shows you listen to, with ahead_shows=listened; in the set hours, if any)."""
         now = now or time.time()
         eps = self._episodes()
         done = self.index().get('eps', {})
         state = self._read(self.state_path, {})
-        wanted = []
-        prog = (self.server.store.read('progress') or {}).get('data', {}).get('progress', {})
-        wanted += [k for k, p in sorted(prog.items(), key=lambda kv: -kv[1][3]) if len(p) > 3 and now - p[3] < PLAYING and not p[2]]
-        req = (self.server.store.read('adfree-requests') or {}).get('data', {}).get('requests', {})
+        prog = self.record('progress').get('data', {}).get('progress', {})
+        playing = self.playing(now)
+        wanted = list(playing)
+        req = self.record('adfree-requests').get('data', {}).get('requests', {})
         wanted += [k for k, at in sorted(req.items(), key=lambda kv: -kv[1]) if now - at < 2 * 86400]
-        if self.cfg.ahead > 0:
+        if self.cfg.ahead > 0 and self.ahead_now(now):
+            shows = self.listened(prog, now) if self.cfg.ahead_shows == 'listened' else None
             by_show = {}
             for eid, (sid, ep) in eps.items():
-                by_show.setdefault(sid, []).append(ep)
+                if shows is None or sid in shows:
+                    by_show.setdefault(sid, []).append(ep)
             for sid, lst in by_show.items():
                 lst.sort(key=lambda e: -e.get('d', 0))
-                wanted += [e['id'] for e in lst[:self.cfg.ahead] if now - e.get('d', 0) < AHEAD_DAYS * 86400]
+                wanted += [e['id'] for e in lst[:self.cfg.ahead] if now - e.get('d', 0) < AHEAD_DAYS * 86400
+                           and not (prog.get(e['id']) or [0, 0, 0])[2]]
         seen, out = set(), []
         for k in wanted:
-            if k in seen or k in done or k not in eps or state.get(k, {}).get('tries', 0) >= MAX_TRIES:
+            st = state.get(k, {})
+            if k in seen or k in done or k not in eps or st.get('tries', 0) >= MAX_TRIES or st.get('dropped') \
+                    or now - st.get('failed_at', 0) < (300 if k in playing else RETRY):
                 continue
             seen.add(k)
             out.append(k)
         return out
 
-    def process(self, eid):
-        """Makes one episode's copy (or notes that it has no ads to cut). Returns the index entry."""
+    def can_transcribe(self):
+        return bool(self.cfg.whisper_url) or type(self.addons).transcribe is not addons_mod.Addons.transcribe
+
+    def process(self, eid, urgent=False):
+        """Makes one episode's copy (or notes that it has no ads to cut). Returns the index entry.
+        urgent: someone is playing it (the add-ons may reach a faster model)."""
         sid, ep = self._episodes()[eid]
-        state = self._read(self.state_path, {})
-        state.setdefault(eid, {'tries': 0})['tries'] += 1
-        catalog.write_json(self.state_path, state)
-        lines = None
+        self._note(eid, tries=1)
+        rec = {'ep': eid, 'show': sid, 'title': ep.get('t', ''), 'urgent': urgent, 'secs': {}}
+        started = last = time.time()
+
+        def stage(name):
+            nonlocal last
+            rec['secs'][name] = round(time.time() - last, 1)
+            last = time.time()
         try:
-            lines = publisher_lines(ep, self.fetch)
-        except Exception as e:     # noqa: BLE001 - fall back to speech-to-text
-            log('publisher transcript failed for', eid, e)
-        if not lines and not self.cfg.whisper_url:
+            entry = self._process(eid, sid, ep, urgent, stage, rec)
+            rec['outcome'] = 'none' if entry.get('none') else 'done'
+            return entry
+        except addons_mod.Later as e:
+            self._note(eid, tries=-1, failed_at=int(time.time()))
+            rec.update(outcome='later', error=str(e)[:300])
+            log(eid, 'later:', e)
+            return None
+        except Exception as e:
+            self._note(eid, failed_at=int(time.time()))
+            rec.update(outcome='failed', error=str(e)[:300])
+            raise
+        finally:
+            rec.update(at=int(time.time()), wall_s=round(time.time() - started, 1))
+            with open(self.log_path, 'a', encoding='utf-8') as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+
+    def _note(self, eid, tries=0, **kv):
+        with self.lock:
+            state = self._read(self.state_path, {})
+            st = state.setdefault(eid, {'tries': 0})
+            st['tries'] = st.get('tries', 0) + tries
+            st.update(kv)
+            catalog.write_json(self.state_path, state)
+
+    def _transcript(self, eid, src, total, urgent):
+        """Speech-to-text of the download, kept until the episode is done (a model failing doesn't mean
+        transcribing again)."""
+        path = os.path.join(self.words, eid + '.json')
+        cached = self._read(path, {})
+        if cached.get('segments') and abs(cached.get('total', 0) - total) < 1:
+            return cached['segments']
+        segs = transcribe(self.cfg, src, total, self.addons, urgent, self._ep) or []
+        if segs:
+            os.makedirs(self.words, exist_ok=True)
+            catalog.write_json(path, {'total': total, 'segments': [list(x) for x in segs]})
+        return segs
+
+    def _process(self, eid, sid, ep, urgent, stage, rec):
+        self._ep = dict(ep, id=eid, show=sid)
+        lines = None
+        if not self.can_transcribe() and not (ep.get('tr') and ep.get('tt') in ('vtt', 'srt', 'json')):
             # Nothing to read the ads from: noted, so it isn't tried again (the app plays the original).
             return self._save(eid, {'at': int(time.time()), 'f': 0, 'd': ep.get('s', 0), 'o': ep.get('s', 0),
                                     'cuts': [], 'maybe': [], 'skip': [], 'none': 'no transcript'})
@@ -455,13 +593,21 @@ class AdFree:
             src = os.path.join(work, 'original')
             download(ep['u'], src)
             total = duration(src)
-            if not lines:
-                lines = whisper_lines(self.cfg, src, total)
+            stage('download')
+            if self.can_transcribe():
+                lines = segment_lines(self._transcript(eid, src, total, urgent))
+            else:
+                try:
+                    lines = publisher_lines(ep, total, self.fetch)
+                except Exception as e:     # noqa: BLE001
+                    log('publisher transcript failed for', eid, e)
             if not lines:
                 return self._save(eid, {'at': int(time.time()), 'f': 0, 'd': total, 'o': total, 'cuts': [], 'maybe': [], 'skip': [],
                                         'none': 'no transcript'})
             lines = [(float(t), x) for t, x in lines if 0 <= t < total]
-            found = read_episode(self.cfg, lines, total, description=ep.get('x'))
+            stage('transcribe')
+            found = read_episode(self.cfg, lines, total, ask=self.addons.ask(dict(ep, id=eid, show=sid), urgent), description=ep.get('x'))
+            stage('read')
             ads, chapters, summary, how = found['ads'], found['chapters'], found['summary'], found['how']
             cuts, maybe = plan(ads, total)
             clean_total = total - sum(e - s for s, e, _ in cuts)
@@ -487,8 +633,17 @@ class AdFree:
                 extras['description'] = found['description'][:2000]
             catalog.write_json(os.path.join(self.folder, eid + '.extras.json'), extras)
             entry['x'] = 1
+            stage('cut')
             log('%s: %d cut (%.0f s), %d maybe, by %s' % (eid, len(cuts), total - clean_total, len(maybe), how))
-            return self._save(eid, entry)
+            rec.update(dur_s=round(total), cut_s=round(total - clean_total), cuts=len(cuts), maybe=len(maybe), by=how,
+                       parts=found['parts'], chapters=len(chapters))
+            self._save(eid, entry)
+            try:
+                os.remove(os.path.join(self.words, eid + '.json'))
+            except FileNotFoundError:
+                pass
+            self.addons.found(dict(ep, show=sid), entry, extras, found)
+            return entry
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -497,7 +652,7 @@ class AdFree:
             idx = self.index()
             idx.setdefault('eps', {})[eid] = entry
             # The newest copies stay; older ones (and their files) go.
-            keep = sorted(idx['eps'].items(), key=lambda kv: -kv[1].get('at', 0))[:KEEP_COPIES]
+            keep = sorted(idx['eps'].items(), key=lambda kv: -kv[1].get('at', 0))[:self.cfg.keep]
             gone = set(idx['eps']) - {k for k, _ in keep}
             idx['eps'] = dict(keep)
             idx['v'] = 1
@@ -510,19 +665,45 @@ class AdFree:
                         pass
         return entry
 
+    def tidy(self, now=None):
+        """Copies of episodes finished over DROP_DAYS ago go (and aren't made again)."""
+        now = now or time.time()
+        prog = self.record('progress').get('data', {}).get('progress', {})
+        gone = [k for k in self.index().get('eps', {}) if len(prog.get(k) or []) > 3 and prog[k][2] and now - prog[k][3] > DROP_DAYS * 86400]
+        if not gone:
+            return []
+        with self.lock:
+            idx = self.index()
+            state = self._read(self.state_path, {})
+            for k in gone:
+                idx['eps'].pop(k, None)
+                state.setdefault(k, {})['dropped'] = 1
+                for suffix in ('.mp3', '.extras.json'):
+                    try:
+                        os.remove(os.path.join(self.folder, k + suffix))
+                    except FileNotFoundError:
+                        pass
+            catalog.write_json(os.path.join(self.folder, 'index.json'), idx)
+            catalog.write_json(self.state_path, state)
+        return gone
+
     def loop(self):
         if not self.cfg.enabled:
             log('off (set BROOKSTREAM_ADFREE=on and install ffmpeg to turn it on)')
             return
         log('on: transcripts from %s, ads found by %s' % (
-            'the publisher' + (' or ' + self.cfg.whisper_url if self.cfg.whisper_url else ' only'),
+            'speech-to-text (%s)' % (self.cfg.whisper_url or 'add-ons') if self.can_transcribe() else 'the publisher, when it lines up',
             self.cfg.llm_url or 'the built-in rules'))
+        last_tidy = 0
         while True:
             try:
+                if time.time() - last_tidy > 3600:
+                    self.tidy()
+                    last_tidy = time.time()
                 q = self.queue()
                 if q:
-                    self.process(q[0])
-                    continue
+                    if self.process(q[0], urgent=q[0] in self.playing()) is not None:
+                        continue
             except Exception as e:     # noqa: BLE001 - next episode
                 log('failed:', e)
             time.sleep(60)
