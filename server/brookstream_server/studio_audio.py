@@ -6,13 +6,27 @@ import numpy as np
 from .studio import StudioError
 
 
+def sentences(turn):
+    """Split a turn into sentences, keeping initials (T. S. Eliot) and pieces under four words with a
+    neighbour: some voices garble a very short sentence spoken on its own."""
+    out=[]
+    for piece in (p for p in re.split(r'(?<=[.!?])\s+',turn) if p):
+        if out and (len(out[-1].split())<4 or re.search(r'\b[A-Z]\.$',out[-1])):
+            out[-1]+=' '+piece
+        else:
+            out.append(piece)
+    if len(out)>1 and len(out[-1].split())<4:
+        out[-2:]=[out[-2]+' '+out[-1]]
+    return out
+
+
 def render(provider,show,turns,path):
     rate=24000
     calm=show['profile'] in ('Sleep','Meditation')
     sleep=show['profile']=='Sleep'
     lines=[]
     for i,turn in turns:
-        for sentence in re.split(r'(?<=[.!?])\s+',turn):
+        for sentence in sentences(turn):
             words=sentence.split()
             for j in range(0,len(words),45):
                 lines.append((i,' '.join(words[j:j+45])))

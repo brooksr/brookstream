@@ -299,6 +299,13 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
     val studioContext = LocalContext.current
     val studio = remember { StudioClient.get(studioContext) }
     var studioOpen by rememberSaveable { mutableStateOf(false) }
+    var studioShowId by rememberSaveable { mutableStateOf("") }
+    // Studio's private shows sit on the Shows page beside the home list's own, in "My Podcast".
+    var studioShows by remember { mutableStateOf<List<Show>>(emptyList()) }
+    LaunchedEffect(studio, tab, studioOpen) {
+        if (studio != null && tab == 1 && !studioOpen) studioShows = studio.shows()
+    }
+    val listed = remember(shows, studioShows) { shows + studioShows }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var openShowId by rememberSaveable { mutableStateOf<String?>(null) }
     // Shows left by opening one of their Similar Shows; Back returns to them.
@@ -498,6 +505,10 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
             if (snack.showSnackbar("Unsubscribed from ${s.title}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) repo.subscribe(s)
         }
     }
+    fun openListed(s: Show) {
+        if (StudioClient.isStudio(s.id)) { studioShowId = StudioClient.studioId(s.id); studioOpen = true } else openShowId = s.id
+    }
+    fun unsubscribeListed(s: Show) { if (!StudioClient.isStudio(s.id)) unsubscribe(s) }
 
     BackHandler(enabled = fullPlayer || openWatchId != null || openShowId != null || openEpisodeId != null || openBookId != null || searching) {
         when {
@@ -545,7 +556,7 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
                 },
                 actions = {
                     if (studio != null && tab == 1 && show == null && episode == null && !searching) {
-                        TextButton(onClick = { studioOpen = true }) { Text("Studio") }
+                        TextButton(onClick = { studioShowId = ""; studioOpen = true }) { Text("Studio") }
                     }
                     if (title == null && show == null && episode == null && book == null && !searching) IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
                     if (searching && query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") }
@@ -669,14 +680,14 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
                                 }
                             }
                             }
-                            CategoryChips(shows, cat, extra = if (!episodesView) DISCOVER else STATUS, find = { findingShows = true }) { category = it }
+                            CategoryChips(listed, cat, extra = if (!episodesView) DISCOVER else STATUS, find = { findingShows = true }) { category = it }
                         }
                     }
                     when {
                         episodesView -> LatestScreen(shows, episodes, progress, status, updated, playing?.id, cat, actions, latestList, header)
                         cat in DISCOVER -> DiscoverList(repo, shows, charts = cat == TOP, discoverList, header,
                             open = { s -> repo.preview(s); openShowId = s.id }, unsubscribe = ::unsubscribe)
-                        else -> ShowsGrid(shows, cat, showsGrid, header, open = { openShowId = it.id }, unsubscribe = ::unsubscribe)
+                        else -> ShowsGrid(listed, cat, showsGrid, header, open = ::openListed, unsubscribe = ::unsubscribeListed)
                     }
                     if (findingShows) PodcastFinderSheet(repo, shows, onDismiss = { findingShows = false }) { s -> findingShows = false; openShowId = s.id }
                 }
@@ -692,7 +703,7 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
     }
 
     if (studioOpen && studio != null) {
-        StudioScreen(studio, { studioOpen = false }) { item ->
+        StudioScreen(studio, { studioOpen = false; studioShowId = "" }, studioShowId) { item ->
             controller?.let {
                 it.setMediaItem(item)
                 it.setPlaybackSpeed(1f)

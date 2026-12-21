@@ -86,7 +86,25 @@ class StudioClient private constructor(context: Context, private val config: Stu
                 .setArtist(show.getString("title")).setAlbumTitle(show.getString("title")).build()).build()
     }
 
+    /** Studio's shows as Shows-page cards (category "My Podcast"), covers from the private cache. Empty when unreachable. */
+    suspend fun shows(): List<Show> = runCatching {
+        val shows = request("library").getJSONArray("shows")
+        List(shows.length()) { i ->
+            val s = shows.getJSONObject(i)
+            val eps = s.getJSONArray("episodes")
+            val newest = (0 until eps.length()).map { eps.getJSONObject(it) }.filter { it.has("audio") }
+                .maxOfOrNull { it.getLong("created") } ?: 0L
+            val cover = s.optString("cover").takeIf { it.isNotEmpty() }?.let { runCatching { asset(it) }.getOrNull() }
+            Show(PREFIX + s.getString("id"), s.getString("title"), "Studio", "", cover?.let { android.net.Uri.fromFile(it).toString() } ?: "",
+                newest, category = "My Podcast")
+        }
+    }.getOrDefault(emptyList())
+
     companion object {
+        private const val PREFIX = "studio:"
+        fun isStudio(id: String) = id.startsWith(PREFIX)
+        fun studioId(id: String) = id.removePrefix(PREFIX)
+
         private var instance: StudioClient? = null
         @Synchronized fun get(context: Context): StudioClient? {
             val app = context.applicationContext

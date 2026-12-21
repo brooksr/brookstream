@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 
 from brookstream_server.studio import Studio, turns
 from brookstream_server.studio_http import rss
+from brookstream_server.studio_audio import sentences
 
 
 class Fake:
@@ -95,6 +96,13 @@ class StudioTest(unittest.TestCase):
         library = json.loads(json.dumps(self.studio.library()))
         self.assertEqual(library['voices'], ['One', 'Two'])
         self.assertEqual(library['models'], ['local'])
+
+    def test_short_sentences_and_initials_stay_joined(self):
+        self.assertEqual(sentences('A poem by T. S. Eliot. Rest now.'), ['A poem by T. S. Eliot. Rest now.'])
+        self.assertEqual(sentences('Hey. You made it to the end of another day. Good night.'),
+                         ['Hey. You made it to the end of another day. Good night.'])
+        self.assertEqual(sentences('Breathe in slowly now. Let the shoulders drop a little.'),
+                         ['Breathe in slowly now.', 'Let the shoulders drop a little.'])
 
     def test_manual_and_disabled_club(self):
         self.show()

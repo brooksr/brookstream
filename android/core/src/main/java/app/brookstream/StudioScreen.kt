@@ -57,9 +57,9 @@ private fun Picker(label: String, selected: String, options: List<String>, selec
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun StudioScreen(client: StudioClient, close: () -> Unit, play: (MediaItem) -> Unit) {
+internal fun StudioScreen(client: StudioClient, close: () -> Unit, initial: String = "", play: (MediaItem) -> Unit) {
     var library by remember { mutableStateOf<JSONObject?>(null) }
-    var selected by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf(initial) }
     var editing by rememberSaveable { mutableStateOf("") }
     var fields by rememberSaveable { mutableStateOf("{}") }
     var message by remember { mutableStateOf("") }
@@ -73,7 +73,8 @@ internal fun StudioScreen(client: StudioClient, close: () -> Unit, play: (MediaI
     fun back() {
         when {
             editing.isNotEmpty() -> { editing = ""; fields = "{}" }
-            selected.isNotEmpty() -> selected = ""
+            // Opened from the Shows page: Back returns there.
+            selected.isNotEmpty() -> if (selected == initial) close() else selected = ""
             else -> close()
         }
         message = ""
