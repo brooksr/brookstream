@@ -129,7 +129,43 @@ Android already has Android Auto integration, a media session for system control
 - Explore decentralized episode comments and followable listener profiles with blocking, reporting and controls over what leaves the device.
 - Keep third-party integrations optional. Core playback should work without a Brookstream account or analytics.
 
-### Administration and distribution
+## Ideas for news and reading
+
+Android already reads RSS and Atom, discovers feeds on websites and follows Google News searches. It caches recent headlines and summaries, remembers read items and removes duplicates by link or title. Both players offer categories and a chronological timeline. The optional self-hosted server can fetch feeds that browsers cannot read directly.
+
+### Bring sources together
+
+- Add JSON Feed and news-specific OPML import and export. Preserve nested folders, preview duplicates and keep private subscription links out of shareable exports.
+- For sites without a feed, let the user select headlines and links on a public page and preview a generated feed. Respect publisher access rules and report when a layout change breaks extraction.
+- Collect email newsletters through a mailbox or forwarding aliases the reader controls. Keep newsletter content private and block remote tracking images by default.
+- Offer a combined timeline for articles, YouTube channels, podcasts, Google News alerts, Mastodon and Bluesky. Let readers choose sources and media types or keep each timeline separate.
+- Give each feed its own refresh interval on the server. Show the last successful refresh, explain errors and back off when a publisher asks clients to slow down.
+
+### Read now, save for later or listen
+
+- Extract full text and images when a feed contains only a summary and the publisher permits access. Keep the author, date, source link and an easy way to open the original.
+- Save standalone web pages, PDFs and EPUBs alongside feed items. Cache selected articles and images for offline reading with storage limits and a way to pin keepers.
+- Adjust fonts, text size, line spacing and margins. Offer light, dark and OLED black themes, with compact headlines, magazine cards, newspaper columns or continuous scrolling.
+- Narrate articles with on-device or self-hosted text-to-speech. Queue a story alongside podcasts, skip by paragraph and resume reading at the last spoken sentence.
+- Assemble a morning briefing from chosen feeds with a time budget. Let readers switch between headlines, summaries and full articles, with a link to every original.
+
+### Find, filter and organize
+
+- Add nested folders, tags, stars and read/unread filters. Support configurable swipes and marking everything above or below an item as read, with undo.
+- Search the full text of feeds, saved documents and archived articles by source, author, tag and date. Turn a saved query into a live feed of new matches.
+- Match keywords, authors, sources or tags to mute, highlight, tag, star or mark stories read. Preview matches before enabling a rule and require explicit opt-in for forwarding to a named destination.
+- Offer optional filters that learn from reader feedback. Show why an item was hidden and let readers review muted items or reset preferences.
+- Group syndicated copies despite tracking parameters or minor headline changes. Keep every source accessible and distinguish independent coverage from identical copies.
+- Offer on-demand summaries and inline translation with a local model. Keep the original beside the result and link summary points to supporting passages.
+
+### Sync, annotate and share
+
+- Sync subscriptions, folders, read status, stars, saved stories, notes and reading position between Android and the browser through Brookstream. Reconcile changes after offline reading.
+- Explore optional Feedbin, FreshRSS and Miniflux connections, plus platform sync such as iCloud for a future Apple client.
+- Highlight passages and add margin notes. Export selected text, notes and source links as Markdown for Obsidian or send them to Notion, Slack or Zapier through optional integrations.
+- Explore shared folders and dashboards for households or teams. Allow publishing a curated feed of public links and commentary with a preview that excludes personal notes, newsletters and private URLs.
+
+## Administration and distribution
 
 - Add a desktop command-line interface for listing and importing feeds, refreshing subscriptions, managing downloads and inspecting storage.
 - Explore an F-Droid listing, a self-hosted F-Droid repository and IzzyOnDroid eligibility separately. None is required to install a signed GitHub release through Obtainium.
