@@ -46,8 +46,90 @@ Processed episodes stay on your server: Brookstream never redistributes modified
 - [x] Subscribing from the browser: the server follows the feed (so publishers that block browsers work too), and the phone gets it
 - [x] Laid out like the app: the same five tabs (Shows, Books, Music, News, Watch), screens, mini player and full player; Apple's directory, LibriVox, SomaFM and Radio Browser work with no server, and the server reads the feeds that block browsers (`/api/fetch`)
 
-## Later
+## Ideas for listening and watching
 
-- Multi-user households (profiles, per-person progress)
-- Semantic search across transcripts and news
-- F-Droid listing
+These are possibilities, in no fixed order. Some depend on a server, an external service or a future client. Each section starts with what works today where there's overlap.
+
+### Pick up where you left off
+
+Android has an Up next queue. Playing an album replaces the active queue. The browser queue lasts for the current tab. Brookstream's server already shares subscriptions and progress.
+
+- Keep independent queues for podcasts, music and audiobooks. Switch from a half-finished episode to an album and back without losing the episode, its speed or what was queued next.
+- Add a home dashboard with Continue Listening, a new-episode inbox, favorite shows and recently played albums.
+- Save and name queues, insert a track next or last, and share playlists using public links or portable files. Keep private feed URLs and server credentials out of exports.
+- Sync queues, history, playlists and the active item across devices through your own server. Handle changes made offline and let the listener choose which position to resume when devices disagree.
+- Give household members separate profiles, subscriptions, progress and listening history. Allow a PIN or password on the screen for adding feeds.
+
+### Finding and following podcasts
+
+Direct RSS and Atom subscriptions, Apple directory search and Android OPML import and export already work.
+
+- Support private feeds with passwords or access tokens. Store credentials separately, redact them in logs and backups, and keep them out of requests to unrelated hosts.
+- Offer additional directory searches through Podcast Index and gPodder.net where available.
+- Add an OPML import preview with duplicate detection and a way to restore subscriptions with their folder layout.
+- Explore optional subscription and playback sync with gPodder.net, compatible self-hosted services and Podverse accounts.
+
+### Spoken audio, chapters and highlights
+
+Android already has variable speed, a sleep timer, Podcasting 2.0 JSON chapters, MP3 ID3 chapters for selected shows and timed VTT, SRT and JSON transcripts.
+
+- Remember speed by show or book, preserve pitch and offer silence skipping for speech. Keep music at normal speed and preserve intentional pauses by default.
+- Extend the sleep timer to the end of a chapter or track, with an optional fade-out.
+- Detect embedded MP3 chapters automatically and read Podlove Simple Chapters and VorbisComment chapters. Show where chapters came from when the publisher and server both provide them.
+- Save publisher transcripts and subtitle files for offline reading. Export SRT or VTT and keep timestamps aligned with the original or ad-free version being played.
+- Bookmark passages with notes, copy a timestamped link and export a short audio or video clip when the listener has permission. Map shared timestamps back to the original recording.
+- Search transcripts and news by meaning, then jump directly to the matching passage.
+- Play video podcast enclosures and live audio or video feeds in the player. Indicate when a live event starts and when a replay becomes available.
+
+### Downloads, storage and portable players
+
+Android can already save server copies on unmetered connections and rotate out completed and older episodes.
+
+- Schedule refreshes and automatic downloads per feed, including feeds used without a server. Allow Wi-Fi, selected networks, charging and time-window rules.
+- Set per-show episode limits and a total storage budget. Choose when to remove played episodes or expire unplayed ones. Pin keepers and preview what cleanup would remove.
+- Download albums, playlists and books for offline use. Resume interrupted transfers and show space used by each library.
+- Choose an SD card or custom folder. Offer filename templates, cover art and ID3 or Ogg metadata for exported copies.
+- Offer optional server or desktop conversion presets for volume normalization, MP3, Ogg and Rockbox-compatible MP4. Preserve originals.
+- Sync selected episodes, playlists and artwork to USB music players and Rockbox devices. Preview additions and removals before copying.
+
+### Music library and discovery
+
+The server indexes local albums and tracks. Android and the browser can play albums and shuffle music.
+
+- Browse artists, discographies, genres and folders, including on-device Android folders. Include or exclude selected paths from the library.
+- Add favorite tracks, albums and artists, custom playlists and a listening history that can be paused or cleared.
+- Build smart playlists for Recently Played, Most Played, Never Played, Rediscover and Forgotten Favorites. Let listeners see and change the selection rules.
+- Explore local artist radio and daily mixes based on genre, tempo, mood or similar tracks. Support natural-language searches such as “quiet instrumental albums I haven't played lately.”
+- Find duplicates, low-quality copies and missing artwork or tags. Preview metadata edits for title, artist, album, disc and track before writing changes.
+- Prefer local artwork and offer optional artist image and album cover downloads.
+- Show private listening statistics by day, month and year, including top artists, shows and books, time saved by skips and speed changes, and an annual recap. Exclude private sessions.
+
+### Sound and lyrics
+
+- Test gapless transitions with live albums and continuous mixes, both offline and streamed. Preload the next track where needed.
+- Read ReplayGain track and album tags. Preserve relative levels within an album, use track gain for shuffle and offer local loudness analysis when tags are missing.
+- Explore a configurable equalizer with up to 15 bands, saved profiles per output device and AutoEq headphone correction imports.
+- Read embedded lyrics and adjacent LRC or TTML files. Highlight the current line or word, tap to seek and show translations alongside the original.
+- Provide timing adjustments and a lyrics editor. Explore optional automatic downloads from permitted sources and local transcription and alignment for music you own.
+
+### Controls, accessibility and handoff
+
+Android already has Android Auto integration, a media session for system controls, light and dark themes and optional Material You colors.
+
+- Browse personal albums and playlists in Android Auto. Test Bluetooth, headset, steering wheel and lock screen controls across music and spoken audio.
+- Add resizable home screen widgets for playback, Up next and resuming a favorite show. Improve lock screen artwork and actions.
+- Test TalkBack reading order, large text, contrast, keyboard navigation and screen-reader access to player controls, chapters and timed text. Check VoiceOver in the browser and explore CarPlay if an iOS client exists.
+- Hand off playback to desktop players or Sonos with the current position. Avoid exposing permanent server credentials to receiving devices.
+
+### Optional connections and privacy
+
+- Offer HTTP and SOCKS proxy settings, including routing through Tor. Explain which requests use the proxy and what happens when it is unavailable.
+- Allow opt-in Last.fm and ListenBrainz scrobbling with per-library controls, offline retry and a private listening mode.
+- Explore Podcasting 2.0 creator support through external wallets, including Value-for-Value streaming payments and boostagrams. Show limits and require explicit consent before spending.
+- Explore decentralized episode comments and followable listener profiles with blocking, reporting and controls over what leaves the device.
+- Keep third-party integrations optional. Core playback should work without a Brookstream account or analytics.
+
+### Administration and distribution
+
+- Add a desktop command-line interface for listing and importing feeds, refreshing subscriptions, managing downloads and inspecting storage.
+- Explore an F-Droid listing, a self-hosted F-Droid repository and IzzyOnDroid eligibility separately. None is required to install a signed GitHub release through Obtainium.
