@@ -12,6 +12,7 @@ open class BrookstreamApp : Application() {
         Addons.current = addons()
         super.onCreate()
         Settings.init(this)
+        ListeningStore.init(this)
         AdFree.init(this)
         Offline.init(this)
         // The server may have gained features (a model, media folders, a TMDB key) since it was set up.

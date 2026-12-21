@@ -1732,7 +1732,9 @@ fun FullPlayer(repo: Repo, p: Playing, c: MediaController, onSpeed: (Float) -> U
         val sponsor = AdFree.info(p.id.orEmpty())?.maybeAt(p.position / 1000.0, p.clean)
         if (sponsor != null && episode != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             FilledTonalButton(onClick = {
-                c.seekTo((sponsor.end * 1000).toLong())
+                val target = (sponsor.end * 1000).toLong()
+                ListeningStore.meter.sponsor(java.time.LocalDate.now(), episode.id, target - c.currentPosition)
+                c.seekTo(target)
                 scope.launch { repo.logSkip(episode.id, episode.showId, sponsor.start.toInt(), sponsor.end.toInt(), p.clean) }
             }) {
                 Icon(Icons.Filled.Forward30, null, Modifier.size(18.dp))

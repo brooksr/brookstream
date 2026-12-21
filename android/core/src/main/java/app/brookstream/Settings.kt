@@ -49,6 +49,14 @@ object Settings {
             }
         }
     }
+    private val listeningP = Pref("recordListening", true)
+    var recordListening: Boolean
+        get() = listeningP.state.value
+        set(value) {
+            ListeningStore.flush()
+            ListeningStore.meter.reset()
+            listeningP.set(value)
+        }
     private val themeP = Pref("theme", "system")
     private val dynamicColorP = Pref("dynamicColor", true)
     private val startTabP = Pref("startTab", 0)
@@ -94,7 +102,7 @@ object Settings {
     fun init(ctx: Context) {
         if (prefs != null) return
         val p = ctx.getSharedPreferences("player", 0).also { prefs = it }
-        listOf(themeP, dynamicColorP, startTabP, skipBackP, skipForwardP, offlineCountP, adFreeP, autoSkipP, autoRefreshP, serverUrlP, serverTokenP, serverFeaturesP).forEach { it.load(p) }
+        listOf(listeningP, themeP, dynamicColorP, startTabP, skipBackP, skipForwardP, offlineCountP, adFreeP, autoSkipP, autoRefreshP, serverUrlP, serverTokenP, serverFeaturesP).forEach { it.load(p) }
     }
 
     /** The tab to open on: the start tab, or the last one used. */
@@ -111,6 +119,11 @@ private val SPEED_CHOICES = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(repo: Repo, onClose: () -> Unit) {
+    var stats by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (stats) {
+        ListeningScreen { stats = false }
+        return
+    }
     BackHandler(onBack = onClose)
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -126,6 +139,9 @@ fun SettingsScreen(repo: Repo, onClose: () -> Unit) {
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             Section("Brookstream")
+            TextButton(onClick = { stats = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text("Listening statistics")
+            }
             Label("Theme")
             Choices(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), Settings.theme, { Settings.theme = it })
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) Toggle("Wallpaper colours", "Material You colours from your wallpaper", Settings.dynamicColor, { Settings.dynamicColor = it })

@@ -136,6 +136,22 @@ docker compose up -d
 
 Then, in the app, open **Settings → Server**, enter `http://<server address>:8790` and the token. In a browser, open that address. Settings (the model, media folders, TMDB key), how the ad-free pass decides what to cut, and the API: [server/README.md](server/README.md).
 
+## Listening statistics on Android
+
+Open **Settings → Listening statistics** for time by library, recent activity, top shows, books,
+artists and radio stations. Choose today, the last 7 or 30 days, the current year or all recorded time.
+Recording starts with playback on this device. It excludes pauses, buffering and private previews.
+Existing resume positions are not counted as past listening.
+
+Estimated ad savings use the original duration of cuts reached in an ad-free copy and sponsor
+skips triggered by the player or the Skip sponsor button. Ordinary seeks earn no credit.
+Speed savings measure the extra audio covered above 1×. These figures describe playback,
+including audio that continues while you sleep.
+
+Daily totals and display names stay on the device, outside Android backup and server sync.
+Recording is on by default. Turn off **Record listening** to pause it or use **Clear all statistics**
+to erase totals without changing your queue or playback positions.
+
 ## Privacy
 
 - **Android app:** no account, analytics or third-party tracking. It talks only to the feed, directory, radio and news hosts you use, and to a server you configure. Listening history stays on the phone unless you set up a server. The server token is kept encrypted with a key in the Android Keystore.

@@ -79,12 +79,41 @@ class PlaybackService : MediaLibraryService() {
 
     private fun seekOwn(p: Player, ms: Long) { ownSeeks++; p.seekTo(ms) }
 
+    private fun measure(p: Player, endPosition: Long? = null, stop: Boolean = false) {
+        if (!Settings.recordListening) return
+        val item = p.currentMediaItem
+        val sample = if (stop || !p.isPlaying || item == null || PrivateStream.isPrivate(item.mediaId)) null else {
+            val meta = item.mediaMetadata
+            val (kind, name) = when {
+                item.mediaId.startsWith(Station.PREFIX) -> "Radio" to meta.station
+                item.mediaId.startsWith(MusicLibrary.PREFIX) -> "Music" to meta.artist
+                showIdOf(item).startsWith(Repo.BOOK) -> "Books" to meta.albumTitle
+                else -> "Podcasts" to meta.albumTitle
+            }
+            ListeningSample(item.mediaId, kind, name?.toString()?.ifBlank { null } ?: "Unknown",
+                p.currentPosition, p.playbackParameters.speed, cleanOf(item), AdFree.info(item.mediaId))
+        }
+        ListeningStore.meter.sample(android.os.SystemClock.elapsedRealtime(), java.time.LocalDate.now(),
+            sample, endPosition ?: if (sample == null) p.currentPosition else null)
+    }
+
+    private fun skipSponsor(p: Player, to: Long) {
+        p.currentMediaItem?.let {
+            ListeningStore.meter.sponsor(java.time.LocalDate.now(), it.mediaId, to - p.currentPosition)
+        }
+        seekOwn(p, to)
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             val p = session?.player ?: return
             if (p.isPlaying) {
                 p.currentMediaItem?.let { last = Triple(it, p.currentPosition, p.duration) }
-                if (++ticks % 10 == 0) save(p)
+                measure(p)
+                if (++ticks % 10 == 0) {
+                    save(p)
+                    ListeningStore.flush()
+                }
                 if (ticks % 120 == 0) scope.launch { repo.sync() }
                 // Early on, so the server sees what's playing and starts on its ads.
                 if (System.currentTimeMillis() - itemStarted in 20_000L..20_999L) { save(p); scope.launch { repo.sync() } }
@@ -116,6 +145,8 @@ class PlaybackService : MediaLibraryService() {
             .build()
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                measure(player)
+                if (!isPlaying) ListeningStore.flush()
                 if (isPlaying) toCopy(player, fromStart = System.currentTimeMillis() - itemStarted < 5000)
                 if (!isPlaying) {
                     save(player)
@@ -127,6 +158,10 @@ class PlaybackService : MediaLibraryService() {
                         if (d > 0 && d - player.currentPosition < 2000) Sleep.off()
                     }
                 }
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+                measure(player)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -171,6 +206,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                measure(player, old.positionMs)
                 if (reason != Player.DISCONTINUITY_REASON_SEEK) return
                 if (ownSeeks > 0) { ownSeeks--; return }
                 val item = player.currentMediaItem ?: return
@@ -264,14 +300,14 @@ class PlaybackService : MediaLibraryService() {
         val item = p.currentMediaItem ?: return
         val cut = AdFree.info(item.mediaId)?.skipAt(p.currentPosition / 1000.0, cleanOf(item)) ?: return
         val to = (cut.end * 1000).toLong()
-        if (!Settings.skipSound) return seekOwn(p, to)
+        if (!Settings.skipSound) return skipSponsor(p, to)
         // The needle lifts as the read fades out, and drops back on as the show fades in.
         skipping = true
         val volume = p.volume.takeIf { it > 0f } ?: 1f
         NeedleSound.playLift()
         fade(p, volume, 0f, 280) {
             if (p.currentMediaItem?.mediaId == item.mediaId) {
-                seekOwn(p, to)
+                skipSponsor(p, to)
                 NeedleSound.playDrop()
                 handler.postDelayed({ fade(p, 0f, volume, 450) { skipping = false } }, 220)
             } else {
@@ -650,6 +686,8 @@ class PlaybackService : MediaLibraryService() {
         session?.run {
             save(player)
             saveQueue(player)
+            measure(player, stop = true)
+            ListeningStore.flush()
             player.release()
             release()
         }

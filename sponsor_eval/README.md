@@ -43,3 +43,10 @@ Run the bundled browser heuristic independently of the model using Node.js and P
 
     python3 score.py --inputs | node detect.cjs > predictions.json
     python3 score.py predictions.json
+
+### Earlier experiment with audio fingerprints
+
+In December 2026, a comparison across downloads and known ads covered 40 episodes
+(39 hours). Transcript analysis found the same breaks apart from their edges and
+caught another 31 minutes of host reads shared by all copies. Fingerprints also
+matched repeated news clips. We set that approach aside to protect program audio.
