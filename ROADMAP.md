@@ -1,5 +1,7 @@
 # Roadmap
 
+These are ideas and a record of past work. There are no promised features or delivery dates.
+
 Brookstream is becoming a self-hosted personal media hub: podcasts without ads, public-domain audiobooks, internet radio, RSS news without an algorithm, and a watch list, on a server you own with an Android app and a browser player.
 
 ## 1. Android app in the open (now)

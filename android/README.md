@@ -14,7 +14,7 @@ cd android
 ./gradlew :core:testDebugUnitTest
 ```
 
-Release builds are unsigned: sign them with your own key.
+Gradle produces an unsigned release APK. See [local signing and release instructions](../docs/RELEASING.md).
 
 ## Layout
 

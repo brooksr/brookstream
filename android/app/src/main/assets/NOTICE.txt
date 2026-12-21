@@ -1,0 +1,13 @@
+Brookstream © 2026 Brookstream contributors. GPL-3.0-only. No warranty.
+Earlier MIT code retains its notice in MIT.txt. See LICENSE.txt for GPLv3.
+
+Source and build scripts for each published APK are on the matching release
+at https://github.com/brooksr/brookstream/releases together with a dependency
+source archive and a list of resolved versions.
+
+NextLib Media3 Extensions by Anil Kumar Beesetti and contributors (GPLv3)
+includes FFmpeg (LGPL v2.1 or later), dav1d, Mbed TLS and libass. See the
+license files here and in native-dependencies for the native libraries.
+AndroidX (including Compose and Media3), Kotlin, kotlinx, Coil, OkHttp, Okio,
+Guava, Accompanist and their contributors retain their respective copyrights.
+See META-INF for the Apache 2.0 license and the dependency sources for notices.

@@ -30,3 +30,8 @@ predictions.json
 # The demo's own media (demo/make.py) is part of the repository.
 !demo/server/**/*.mp3
 !demo/server/**/*.mp4
+
+# Android signing material
+*.p12
+*.keystore
+*.jks

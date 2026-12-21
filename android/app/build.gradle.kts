@@ -32,3 +32,17 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation(project(":core"))
 }
+
+// Record the resolved artifacts, including transitive libraries, for the release source archive.
+val runtimeArtifacts = providers.provider { configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult.allComponents }
+tasks.register("releaseLibraries") {
+    val report = layout.buildDirectory.file("release-libraries.txt")
+    doLast {
+        report.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(runtimeArtifacts.get().filter {
+                it.id is org.gradle.api.artifacts.component.ModuleComponentIdentifier
+            }.map { it.id.displayName }.distinct().sorted().joinToString("\n", postfix = "\n"))
+        }
+    }
+}

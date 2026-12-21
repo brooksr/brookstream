@@ -2,7 +2,7 @@
   "name": "brookstream",
   "private": true,
   "description": "Self-hosted personal media hub: podcasts without ads, audiobooks, radio, news and a watch list (Android app and browser player)",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "scripts": {
     "test": "node --test ranges.test.js detector.test.js && python3 -B -m unittest discover -s sponsor_eval",
     "bench": "python3 sponsor_eval/score.py --inputs | node sponsor_eval/detect.cjs > predictions.json && python3 sponsor_eval/score.py predictions.json",

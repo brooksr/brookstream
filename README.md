@@ -42,6 +42,15 @@ The Android app. The browser player has the same tabs and screens.
 
 ### Android
 
+[![GitHub releases](https://img.shields.io/badge/Android-GitHub%20Releases-246747)](https://github.com/brooksr/brookstream/releases)
+[![Add to Obtainium](https://img.shields.io/badge/Add%20to-Obtainium-405594)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.brookstream%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fbrooksr%2Fbrookstream%22%2C%22author%22%3A%22brooksr%22%2C%22name%22%3A%22Brookstream%22%7D)
+
+Android 10 or newer. Once a release is published, download its universal APK or add
+`https://github.com/brooksr/brookstream` in Obtainium. If the releases page is empty,
+build from source below. [Verify the signing certificate](docs/RELEASING.md) before installing.
+Debug builds use a different key. Export your subscriptions before uninstalling one.
+Uninstalling clears local data, including playback progress.
+
 Build it with JDK 17+ and the Android SDK:
 
 ```sh
@@ -50,8 +59,6 @@ cd brookstream/android
 ./gradlew assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
-
-CI also attaches a debug APK to every run (**Actions** → latest run → **brookstream-debug-apk**). There's no store listing yet.
 
 Using it:
 1. **Shows**: tap **Find** to search for podcasts, or open **Shows → Top charts / For you**. Episodes from everything you follow appear under **Episodes**.
@@ -220,6 +227,18 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. In short: use fictional data only
 
 Found a bug or have an idea? Open an issue with a minimal fictional example (a tiny feed, a three-line transcript).
 
+## Maintenance and support
+
+I use Brookstream myself and work on it in my spare time. Releases, fixes and replies
+depend on my availability. There is no guaranteed schedule, support period, security
+response time or commitment to continued development. Issues and contributions are welcome.
+
+You manage your installation, backups, server security and use of third-party services.
+The app contacts the feeds, directories and media services you use. Their own policies apply.
+
 ## License
 
-[MIT](LICENSE)
+Copyright © 2026 Brookstream contributors. As of December 21, 2026, Brookstream is
+licensed under the [GNU General Public License version 3 only](LICENSE) (GPL-3.0-only),
+without warranty to the extent permitted by law. Earlier [MIT](docs/MIT.txt) grants remain
+valid. Third-party components retain their own licenses. See [Android source and build details](docs/RELEASING.md).
