@@ -104,6 +104,30 @@ class StudioTest(unittest.TestCase):
         self.assertEqual(sentences('Breathe in slowly now. Let the shoulders drop a little.'),
                          ['Breathe in slowly now.', 'Let the shoulders drop a little.'])
 
+    def test_headings_become_chapters_not_speech(self):
+        self.assertEqual(turns('## Opening\nA: Hello.\n## Weather\nB: Rain.', 2),
+                         [(-1,'Opening'),(0,'Hello.'),(-1,'Weather'),(1,'Rain.')])
+        self.fake.render = lambda show, lines, path: (path.write_bytes(b'a'), (9, [{'start':0,'title':'Opening'}]))[1]
+        sid = self.show()
+        self.studio.update(dict(action='episode',showId=sid,script='## Opening\nHello.',mode='Verbatim'))
+        ep = self.wait()['episodes'][0]
+        self.assertEqual((ep['seconds'], ep['chapters']), (9, [{'start':0,'title':'Opening'}]))
+
+    def test_news_text_is_used_but_not_kept(self):
+        self.fake.news = lambda: [{'outlet':'Example','title':'Snow','url':'https://example.org','text':'Long article'}]
+        self.show('News','Daily 07:00')
+        self.studio.schedule(datetime(2026,12,21,7))
+        ep = self.wait()['episodes'][0]
+        self.assertEqual(self.fake.inputs['headlines'][0]['text'], 'Long article')
+        self.assertNotIn('text', ep['sources'][0])
+
+    def test_news_episode_needs_no_starting_point(self):
+        sid = self.show('News')
+        self.studio.update(dict(action='episode', showId=sid))
+        self.assertEqual(self.wait()['episodes'][0]['title'], 'Morning')
+        with self.assertRaises(ValueError):
+            self.studio.update(dict(action='episode', showId=self.show()))
+
     def test_manual_and_disabled_club(self):
         self.show()
         self.studio.record({'segments':[{}]})

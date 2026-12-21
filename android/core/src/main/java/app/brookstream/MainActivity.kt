@@ -245,6 +245,8 @@ class Actions(
     val watch: (Episode, Int) -> Unit,
     /** YouTube episodes opened from here. */
     val opened: Set<String> = emptySet(),
+    /** Opens a Studio form (private shows only). */
+    val studio: (StudioTarget) -> Unit = {},
 )
 
 /** Opens a video in the YouTube app (the browser if it isn't installed), at [start] seconds. */
@@ -298,14 +300,10 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
     /** The settings page, opened from the logo; it slides in from the left. */
     val studioContext = LocalContext.current
     val studio = remember { StudioClient.get(studioContext) }
-    var studioOpen by rememberSaveable { mutableStateOf(false) }
-    var studioShowId by rememberSaveable { mutableStateOf("") }
-    // Studio's private shows sit on the Shows page beside the home list's own, in "My Podcast".
-    var studioShows by remember { mutableStateOf<List<Show>>(emptyList()) }
-    LaunchedEffect(studio, tab, studioOpen) {
-        if (studio != null && tab == 1 && !studioOpen) studioShows = studio.shows()
-    }
-    val listed = remember(shows, studioShows) { shows + studioShows }
+    // Studio's private shows are ordinary shows ("My Podcast"), kept current while the app is open.
+    var studioTarget by remember { mutableStateOf<StudioTarget?>(null) }
+    LaunchedEffect(studio) { studio?.run(repo) }
+    LaunchedEffect(tab) { if (tab == 1) studio?.refreshSoon() }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var openShowId by rememberSaveable { mutableStateOf<String?>(null) }
     // Shows left by opening one of their Similar Shows; Back returns to them.
@@ -458,6 +456,7 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
         },
         setPlayed = { e, played -> repo.setPlayed(e, played) },
         openShow = { id -> openShowId = id; showTrail = emptyList(); openBookId = null },
+        studio = { studioTarget = it },
         openEpisode = { e -> openEpisodeId = e.id; openShowId = null; showTrail = emptyList(); openBookId = null },
         watch = { e, start ->
             controller?.let { c -> if (c.isPlaying) c.pause() }
@@ -500,15 +499,12 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
 
     // Undo puts it back: the home server's shows are only hidden on this phone.
     fun unsubscribe(s: Show) {
+        if (Repo.isStudio(s.id)) return   // edited in Studio, not subscribed
         repo.unsubscribe(s.id)
         scope.launch {
             if (snack.showSnackbar("Unsubscribed from ${s.title}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) repo.subscribe(s)
         }
     }
-    fun openListed(s: Show) {
-        if (StudioClient.isStudio(s.id)) { studioShowId = StudioClient.studioId(s.id); studioOpen = true } else openShowId = s.id
-    }
-    fun unsubscribeListed(s: Show) { if (!StudioClient.isStudio(s.id)) unsubscribe(s) }
 
     BackHandler(enabled = fullPlayer || openWatchId != null || openShowId != null || openEpisodeId != null || openBookId != null || searching) {
         when {
@@ -556,7 +552,7 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
                 },
                 actions = {
                     if (studio != null && tab == 1 && show == null && episode == null && !searching) {
-                        TextButton(onClick = { studioShowId = ""; studioOpen = true }) { Text("Studio") }
+                        TextButton(onClick = { studioTarget = StudioTarget() }) { Text("Studio") }
                     }
                     if (title == null && show == null && episode == null && book == null && !searching) IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
                     if (searching && query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") }
@@ -665,7 +661,7 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
                         findMusic = if (Addons.current.canFind) ({ findingMusic = true }) else null, relaxList = relaxList, stopOthers = { controller?.pause() })
                     if (findingMusic) Addons.current.Finder(FindKind.MUSIC, repo, onDismiss = { findingMusic = false }, started = {}, playAudio = ::playStream)
                 }
-                else -> PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { repo.refresh(everything = true) } }) {
+                else -> PullToRefreshBox(isRefreshing = refreshing, onRefresh = { studio?.refreshSoon(); scope.launch { repo.refresh(everything = true) } }) {
                     // Episodes offer In Progress, New and Complete among the categories; Shows offer For you and Top charts.
                     val cat = category.takeIf { if (!episodesView) it !in STATUS else it !in DISCOVER }
                     // The Episodes / Shows switch and the chips scroll away with the list, rather than staying pinned.
@@ -680,14 +676,14 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
                                 }
                             }
                             }
-                            CategoryChips(listed, cat, extra = if (!episodesView) DISCOVER else STATUS, find = { findingShows = true }) { category = it }
+                            CategoryChips(shows, cat, extra = if (!episodesView) DISCOVER else STATUS, find = { findingShows = true }) { category = it }
                         }
                     }
                     when {
                         episodesView -> LatestScreen(shows, episodes, progress, status, updated, playing?.id, cat, actions, latestList, header)
                         cat in DISCOVER -> DiscoverList(repo, shows, charts = cat == TOP, discoverList, header,
                             open = { s -> repo.preview(s); openShowId = s.id }, unsubscribe = ::unsubscribe)
-                        else -> ShowsGrid(listed, cat, showsGrid, header, open = ::openListed, unsubscribe = ::unsubscribeListed)
+                        else -> ShowsGrid(shows, cat, showsGrid, header, open = { openShowId = it.id }, unsubscribe = ::unsubscribe)
                     }
                     if (findingShows) PodcastFinderSheet(repo, shows, onDismiss = { findingShows = false }) { s -> findingShows = false; openShowId = s.id }
                 }
@@ -702,15 +698,9 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
         Surface(Modifier.fillMaxSize()) { SettingsScreen(repo) { settingsOpen = false } }
     }
 
-    if (studioOpen && studio != null) {
-        StudioScreen(studio, { studioOpen = false; studioShowId = "" }, studioShowId) { item ->
-            controller?.let {
-                it.setMediaItem(item)
-                it.setPlaybackSpeed(1f)
-                start(it)
-                studioOpen = false
-                fullPlayer = true
-            }
+    studioTarget?.let { target ->
+        if (studio != null) StudioScreen(studio, target, close = { studioTarget = null }) { id ->
+            studioTarget = null; openEpisodeId = null; openShowId = id
         }
     }
 
@@ -924,13 +914,18 @@ fun ShowScreen(repo: Repo, show: Show, mine: List<Show>, eps: List<Episode>, pro
                     Text(show.title, style = MaterialTheme.typography.titleLarge)
                     if (show.author.isNotEmpty()) Text(show.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(show.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    if (!subscribed) FilledTonalButton(onClick = { scope.launch { repo.subscribe(show) } }, Modifier.padding(top = 8.dp)) {
+                    if (Repo.isStudio(show.id)) Unit
+                    else if (!subscribed) FilledTonalButton(onClick = { scope.launch { repo.subscribe(show) } }, Modifier.padding(top = 8.dp)) {
                         Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Subscribe")
                     } else OutlinedButton(onClick = { unsubscribe(show) }, Modifier.padding(top = 8.dp)) { Text("Unsubscribe") }
                 }
             }
         }
-        if (similar.isNotEmpty()) item(key = "similar") {
+        if (Repo.isStudio(show.id)) item(key = "studio") {
+            val context = LocalContext.current
+            StudioClient.get(context)?.let { StudioBar(it, repo, StudioClient.studioId(show.id), actions.studio) }
+        }
+        if (similar.isNotEmpty() && !Repo.isStudio(show.id)) item(key = "similar") {
             val ids = mine.map { it.id }.toSet()
             Column {
                 Header("Similar Shows")
@@ -948,7 +943,9 @@ fun ShowScreen(repo: Repo, show: Show, mine: List<Show>, eps: List<Episode>, pro
             }
         }
         if (loading && eps.size <= 3) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
-        if (!loading && eps.isEmpty()) item { Text("Couldn't load this show's episodes.", Modifier.padding(16.dp)) }
+        if (!loading && eps.isEmpty()) item {
+            Text(if (Repo.isStudio(show.id)) "No episodes yet." else "Couldn't load this show's episodes.", Modifier.padding(16.dp))
+        }
         items(list, key = { it.id }) { e -> EpisodeRow(e, null, progress[e.id], e.id == current, actions) }
     }
 }
@@ -1078,6 +1075,9 @@ fun EpisodeScreen(repo: Repo, e: Episode, p: Progress?, current: Boolean, action
                     if (p?.done == true) { Icon(Icons.Filled.CheckCircle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
                     Text(if (p?.done == true) "Played" else "Mark played")
                 }
+                if (Repo.isStudio(e.showId)) OutlinedButton(onClick = {
+                    actions.studio(StudioTarget(StudioClient.studioId(e.showId), "episode", StudioClient.studioId(e.id)))
+                }) { Text("Edit") }
             }
         }
         if (!e.youtubeOnly) item {

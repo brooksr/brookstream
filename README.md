@@ -158,15 +158,18 @@ With a paired Studio provider, open **Shows → Studio** to create a private pod
 profile, writing model, one or two voices, a music bed, length and schedule. Save the show and use
 **Generate cover** for artwork. Title suggestions and description edits are optional.
 
-On a show page, **Add episode** accepts a title, description, outline or script. **Expand** asks the
-writer to fill gaps. **Verbatim** uses your script directly. For two speakers, start turns with
-`A:` and `B:`. Completed episodes appear automatically. Use **Play**, **Script** or **Edit** on the
-show page. Editing keeps the episode ID. You can leave the screen while the provider renders.
+Studio shows are listed with your other shows under **My Podcast**, and play, resume and appear in Episodes like any
+podcast. A Studio show's page adds **Add episode**, **Edit show** and **New cover**; each episode page adds **Edit**.
+**Add episode** accepts a title, description, outline or script (news and book club episodes need none). **Expand**
+asks the writer to fill gaps. **Verbatim** uses your script directly. For two speakers, start turns with `A:` and `B:`;
+a line starting `##` is a chapter title, timed when the episode is recorded. The script is the episode's transcript.
+Editing keeps the episode ID. You can leave the page while the provider renders.
 
 Studio requires [a configured provider](server/README.md#optional-podcast-studio). The standard APK
 has no provider. The provider stores show settings, scripts and media. The app caches private media
 for playback. If paired for Book Club, **Share audiobook passages** separately sends recent ranges
-and available text to that provider while listening statistics are enabled. Review search is optional
+and available text to that provider while listening statistics are enabled; **Send this week's listening** sends
+the past week's, from saved positions, only when tapped. Review search is optional
 and can send the book title to search services.
 
 ## Privacy

@@ -26,16 +26,20 @@ def render(provider,show,turns,path):
     sleep=show['profile']=='Sleep'
     lines=[]
     for i,turn in turns:
+        if i<0:
+            lines.append((i,turn))
+            continue
         for sentence in sentences(turn):
             words=sentence.split()
             for j in range(0,len(words),45):
                 lines.append((i,' '.join(words[j:j+45])))
-    if len(lines)>500:
+    if sum(i>=0 for i,_ in lines)>800:
         raise StudioError('Split this long script into shorter episodes.')
     voices=[provider.voices[show['voice']],provider.voices[show['second']]]
     process=subprocess.Popen(['ffmpeg','-v','error','-f','f32le','-ar','24000','-ac','1','-i','-',
         '-af','highpass=f=60,alimiter=limit=0.9:level=false','-b:a','96k','-y',str(path)],stdin=subprocess.PIPE)
     offset=0
+    chapters=[]
     def emit(samples,fade=1.0):
         nonlocal offset
         if show['bed']!='Off':
@@ -48,6 +52,9 @@ def render(provider,show,turns,path):
     try:
         emit(np.zeros(rate if calm else rate//4))
         for n,(i,line) in enumerate(lines):
+            if i<0:
+                chapters.append(dict(start=0 if not chapters and offset<3*rate else round(offset/rate),title=line))
+                continue
             fraction=n/max(1,len(lines)-1)
             speed=round(.94-(.12 if sleep else .06)*fraction,2) if calm else 1.0
             audio=provider.speak(voices[i],line,speed)
@@ -64,4 +71,4 @@ def render(provider,show,turns,path):
         code=process.wait()
     if code:
         raise StudioError('Audio export failed.')
-    return round(offset/rate)
+    return round(offset/rate), chapters

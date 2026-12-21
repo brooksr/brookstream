@@ -158,6 +158,10 @@ class Repo(private val context: Context) {
     /** the home server's shows unsubscribed on this phone (the TV still lists them). */
     private var hidden = emptySet<String>()
 
+    // Private Studio shows (see applyStudio). Before init: loadCache publishes the show list.
+    private var studioShows = emptyList<Show>()
+    private val studioExtras = java.util.concurrent.ConcurrentHashMap<String, Extras>()
+
     init {
         loadCache()
     }
@@ -347,11 +351,24 @@ class Repo(private val context: Context) {
         publishShows()
     }
 
-    /** the home server's shows plus the ones added here (unless the home server has them too). */
+    /** the home server's shows plus the ones added here (unless the home server has them too), and private Studio shows. */
     private fun publishShows() {
         val home = homeShows.map { it.id }.toSet()
         val newest = _shows.value.associate { it.id to it.newest }
-        _shows.value = homeShows.filter { it.id !in hidden } + _added.value.filter { it.id !in home }.map { it.copy(newest = maxOf(it.newest, newest[it.id] ?: 0)) }
+        _shows.value = homeShows.filter { it.id !in hidden } + _added.value.filter { it.id !in home }.map { it.copy(newest = maxOf(it.newest, newest[it.id] ?: 0)) } +
+            studioShows
+    }
+
+    // ---------- private Studio shows (Addons.studio): listed, played and tracked like any other show ----------
+
+
+    /** Replaces the Studio shows, their episodes and their chapters and scripts (see [StudioClient.sync]). */
+    fun applyStudio(shows: List<Show>, eps: Map<String, List<Episode>>, extras: Map<String, Extras>) {
+        studioShows = shows
+        studioExtras.keys.retainAll(extras.keys)
+        studioExtras.putAll(extras)
+        _episodes.update { all -> all.filterKeys { !isStudio(it) } + eps }
+        publishShows()
     }
 
     private fun showFromJson(s: JSONObject, added: Boolean) = Show(s.getString("id"), s.optString("title"), s.optString("author"),
@@ -455,6 +472,7 @@ class Repo(private val context: Context) {
 
     /** All of one show's episodes (up to 100). */
     suspend fun loadShow(show: Show) = withContext(Dispatchers.IO) {
+        if (isStudio(show.id)) return@withContext   // Studio sends every episode at once
         if (homeShows.none { it.id == show.id }) { fromFeed(show); return@withContext }
         val text = listBase?.let { httpText(it + "shows/${show.id}.json", 5000) }
         val json = text?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -467,6 +485,7 @@ class Repo(private val context: Context) {
     }
 
     private fun fromFeed(show: Show): Boolean {
+        if (isStudio(show.id)) return false
         val eps = runCatching {
             httpStream(show.feed, 20000) { parseFeed(show.id, it) }
         }.getOrNull() ?: return false
@@ -795,6 +814,7 @@ $rows
 
     /** Read straight from the feed's links, so it works away from home too. */
     suspend fun extras(e: Episode): Extras = withContext(Dispatchers.IO) {
+        studioExtras[e.id]?.let { return@withContext it }
         // The second pass's (tools/podcasts/deep.py), in the time of the audio playing: the ad-free copy's.
         if (AdFree.plays(e.id) || AdFree.info(e.id)?.file == false) secondPass(e)?.let { return@withContext it }
         extrasCache[e.id]?.let { return@withContext it }
@@ -821,6 +841,7 @@ $rows
      * the home server (cached once fetched). Its times are the ad-free copy's.
      */
     suspend fun secondPass(e: Episode): Extras? = withContext(Dispatchers.IO) {
+        if (isStudio(e.showId)) return@withContext studioExtras[e.id]
         extrasCache["x:" + e.id]?.let { return@withContext it }
         val url = AdFree.extrasUrl(e.id) ?: return@withContext null
         runCatching {
@@ -1027,6 +1048,9 @@ $rows
         const val USER_AGENT = "Brookstream/1.0 (Android)"
         /** Audiobook IDs are LibriVox's, prefixed (the server's: "lvlap" + its id). */
         const val BOOK = "lv"
+        /** Studio show and episode ids start with this. */
+        const val STUDIO = "studio:"
+        fun isStudio(id: String) = id.startsWith(STUDIO)
         const val LAPTOP_SHELF = "Local Media"
         private val TRANSCRIPT_KINDS = mapOf("text/vtt" to "vtt", "application/srt" to "srt", "application/x-subrip" to "srt", "text/srt" to "srt",
             "application/json" to "json", "text/plain" to "txt", "text/html" to "html")

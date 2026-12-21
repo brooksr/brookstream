@@ -42,26 +42,46 @@ internal class BookClub(context: Context, private val client: StudioClient) {
         start = position
         if (id == null || until - from < 10) return
         val at = System.currentTimeMillis() / 1000
-        scope.launch {
-            val e = repo.episode(id) ?: return@launch
-            val title = repo.book(e.showId) ?: return@launch
-            val part = title.chapters.indexOfFirst { it.id == id }
-            if (part < 0) return@launch
-            val lines = if (repo.hasText(title)) repo.extras(e).lines else emptyList()
-            // Include only paragraphs with both estimated boundaries inside this span.
-            val excerpt = lines.zipWithNext().filter { (a,b) -> a.start >= from && b.start <= until }
-                .joinToString(" ") { it.first.text }.take(3000)
-            val uid = UUID.randomUUID().toString()
-            val row = JSONObject().put("id",uid).put("at",at).put("start",from).put("end",until)
-                .put("book",title.show.title).put("bookId",e.showId).put("chapter",e.title)
-                .put("part",part).put("excerpt",excerpt)
-            runCatching {
-                dir.mkdirs()
-                if (!enabled.value) return@launch
-                File(dir,uid).writeText(row.toString())
-                lock.withLock { sendPending() }
-            }
+        scope.launch { queue(repo, id, from, until, at) }
+    }
+
+    /**
+     * On request only (the show page's button): the past week's audiobook listening from saved positions, as the
+     * last half hour before each position. Returns how many stretches were sent.
+     */
+    suspend fun sendRecent(repo: Repo): Int {
+        if (!enabled.value || !Settings.recordListening) return 0
+        val week = System.currentTimeMillis() / 1000 - 7 * 86400
+        var sent = 0
+        for ((id, p) in repo.progress.value) {
+            val at = if (p.at > 100_000_000_000L) p.at / 1000 else p.at
+            if (!p.showId.startsWith(Repo.BOOK) || at < week || p.t < 60) continue
+            if (queue(repo, id, maxOf(0, p.t - 1800).toLong(), p.t.toLong(), at, send = false)) sent++
         }
+        if (sent > 0) lock.withLock { sendPending() }
+        return sent
+    }
+
+    private suspend fun queue(repo: Repo, id: String, from: Long, until: Long, at: Long, send: Boolean = true): Boolean {
+        val e = repo.episode(id) ?: return false
+        val title = repo.book(e.showId) ?: return false
+        val part = title.chapters.indexOfFirst { it.id == id }
+        if (part < 0) return false
+        val lines = if (repo.hasText(title)) repo.extras(e).lines else emptyList()
+        // Include only paragraphs with both estimated boundaries inside this span.
+        val excerpt = lines.zipWithNext().filter { (a,b) -> a.start >= from && b.start <= until }
+            .joinToString(" ") { it.first.text }.take(3000)
+        val uid = UUID.randomUUID().toString()
+        val row = JSONObject().put("id",uid).put("at",at).put("start",from).put("end",until)
+            .put("book",title.show.title).put("bookId",e.showId).put("chapter",e.title)
+            .put("part",part).put("excerpt",excerpt)
+        return runCatching {
+            dir.mkdirs()
+            if (!enabled.value) return false
+            File(dir,uid).writeText(row.toString())
+            if (send) lock.withLock { sendPending() }
+            true
+        }.getOrDefault(false)
     }
 
     private suspend fun sendPending() {

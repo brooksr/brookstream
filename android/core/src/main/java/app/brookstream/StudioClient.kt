@@ -1,8 +1,6 @@
 package app.brookstream
 
 import android.content.Context
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import java.io.File
 import java.io.IOException
 import java.net.URL
@@ -78,32 +76,99 @@ class StudioClient private constructor(context: Context, private val config: Stu
         } finally { c.disconnect(); temp.delete() }
     }
 
-    suspend fun media(show: JSONObject, ep: JSONObject): MediaItem {
-        val file = asset(ep.getString("audio"))
-        return MediaItem.Builder().setMediaId(PrivateStream.PREFIX + ep.getString("id"))
-            .setUri(android.net.Uri.fromFile(file))
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(ep.getString("title"))
-                .setArtist(show.getString("title")).setAlbumTitle(show.getString("title")).build()).build()
+    private val _library = kotlinx.coroutines.flow.MutableStateFlow<JSONObject?>(null)
+    /** The latest library, for the Studio screens. */
+    val libraryFlow: kotlinx.coroutines.flow.StateFlow<JSONObject?> = _library
+    val library get() = _library.value
+    private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Sync again now (after a save), rather than at the next interval. */
+    fun refreshSoon() { wake.trySend(Unit) }
+
+    /** While the app is open: sync every few seconds while something is being made, else every five minutes. */
+    suspend fun run(repo: Repo) {
+        while (true) {
+            val busy = sync(repo)
+            // Unreachable (away from home, or the network not up yet): try again soon.
+            withTimeoutOrNull(when (busy) { null -> 20000L; true -> 6000L; false -> 300000L }) { wake.receive() }
+        }
     }
 
-    /** Studio's shows as Shows-page cards (category "My Podcast"), covers from the private cache. Empty when unreachable. */
-    suspend fun shows(): List<Show> = runCatching {
-        val shows = request("library").getJSONArray("shows")
-        List(shows.length()) { i ->
-            val s = shows.getJSONObject(i)
-            val eps = s.getJSONArray("episodes")
-            val newest = (0 until eps.length()).map { eps.getJSONObject(it) }.filter { it.has("audio") }
-                .maxOfOrNull { it.getLong("created") } ?: 0L
+    /**
+     * Puts Studio's shows into [repo] as ordinary shows (category "My Podcast"): finished episodes with their
+     * chapters, and the script as an untimed transcript. True while something is being written or recorded, null when unreachable.
+     */
+    suspend fun sync(repo: Repo): Boolean? {
+        val lib = runCatching { request("library") }
+            .onFailure { android.util.Log.w("Studio", "library: " + it.javaClass.simpleName) }.getOrNull() ?: return null
+        _library.value = lib
+        val shows = mutableListOf<Show>()
+        val eps = mutableMapOf<String, List<Episode>>()
+        val extras = mutableMapOf<String, Extras>()
+        var busy = false
+        val list = lib.getJSONArray("shows")
+        for (i in 0 until list.length()) {
+            val s = list.getJSONObject(i)
+            val id = Repo.STUDIO + s.getString("id")
+            busy = busy || s.optBoolean("busy")
             val cover = s.optString("cover").takeIf { it.isNotEmpty() }?.let { runCatching { asset(it) }.getOrNull() }
-            Show(PREFIX + s.getString("id"), s.getString("title"), "Studio", "", cover?.let { android.net.Uri.fromFile(it).toString() } ?: "",
-                newest, category = "My Podcast")
+            val episodes = mutableListOf<Episode>()
+            val arr = s.getJSONArray("episodes")
+            for (j in 0 until arr.length()) {
+                val e = arr.getJSONObject(j)
+                busy = busy || e.optBoolean("busy")
+                if (!e.has("audio")) continue
+                val eid = Repo.STUDIO + e.getString("id")
+                // A news brief's sources go under its description, as links.
+                val sources = e.optJSONArray("sources")?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty()
+                    .filter { it.optString("url").startsWith("https://") }
+                    .joinToString("\n") { it.optString("outlet") + ": " + it.optString("title") + "\n" + it.optString("url") }
+                episodes += Episode(eid, id, e.optString("title"), e.optLong("created"), e.optInt("seconds"),
+                    AUDIO + e.getString("audio"), listOf(e.optString("description"), sources.takeIf { it.isNotEmpty() }?.let { "Sources\n$it" })
+                        .filterNot { it.isNullOrBlank() }.joinToString("\n\n"))
+                val chapters = e.optJSONArray("chapters")?.let { c -> List(c.length()) { c.getJSONObject(it) } }.orEmpty()
+                    .map { Chapter(it.optInt("start"), it.optString("title")) }
+                extras[eid] = Extras(chapters.takeIf { it.size > 1 }.orEmpty(), scriptLines(e.optString("script")), timed = false)
+            }
+            episodes.sortByDescending { it.date }
+            shows += Show(id, s.getString("title"), s.optString("profile"), "", cover?.let { android.net.Uri.fromFile(it).toString() } ?: "",
+                episodes.firstOrNull()?.date ?: 0L, category = "My Podcast")
+            eps[id] = episodes
         }
-    }.getOrDefault(emptyList())
+        repo.applyStudio(shows, eps, extras)
+        return busy
+    }
+
+    /** The script's spoken lines (chapter headings left out); A: and B: become the speakers. */
+    private fun scriptLines(script: String) = script.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { line ->
+        val m = Regex("^(?:Speaker |Host )?([AB12]):\\s*", RegexOption.IGNORE_CASE).find(line)
+        Line(0, m?.groupValues?.get(1)?.uppercase()?.let { if (it == "B" || it == "2") "B" else "A" }.orEmpty(), m?.let { line.substring(it.range.last + 1) } ?: line)
+    }
+
+    /** The JSON of one show, or one of its episodes, for the edit forms. */
+    fun item(showId: String, episodeId: String? = null): JSONObject? {
+        val shows = library?.optJSONArray("shows") ?: return null
+        val show = (0 until shows.length()).map { shows.getJSONObject(it) }.firstOrNull { it.getString("id") == showId } ?: return null
+        if (episodeId == null) return show
+        val eps = show.getJSONArray("episodes")
+        return (0 until eps.length()).map { eps.getJSONObject(it) }.firstOrNull { it.getString("id") == episodeId }
+    }
 
     companion object {
-        private const val PREFIX = "studio:"
-        fun isStudio(id: String) = id.startsWith(PREFIX)
-        fun studioId(id: String) = id.removePrefix(PREFIX)
+        /** An episode's audio, which [dataSource] fetches over the authenticated connection. */
+        const val AUDIO = "studio-audio:"
+        fun studioId(id: String) = id.removePrefix(Repo.STUDIO)
+
+        /** Wraps the player's data sources so Studio audio plays (from the private cache) like any other URL. */
+        fun dataSource(context: Context, upstream: androidx.media3.datasource.DataSource.Factory) =
+            androidx.media3.datasource.ResolvingDataSource.Factory(upstream) { spec ->
+                val uri = spec.uri.toString()
+                if (!uri.startsWith(AUDIO)) spec else {
+                    val client = get(context) ?: throw IOException("Studio isn't paired on this phone.")
+                    val file = runBlocking { client.asset(uri.removePrefix(AUDIO)) }
+                    spec.withUri(android.net.Uri.fromFile(file))
+                }
+            }
 
         private var instance: StudioClient? = null
         @Synchronized fun get(context: Context): StudioClient? {
