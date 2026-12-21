@@ -12,6 +12,9 @@ import org.json.JSONObject
  * (see [BrookstreamApp.addons]), so the core code never needs to know what it is.
  */
 open class Addons {
+    /** Optional private studio. Credentials stay in the owner's app storage. */
+    open fun studio(context: Context): StudioConnection? = null
+
     /** Keeps the shared show list and listening progress, and serves ad-free copies; null when there's none.
      *  By default, the Brookstream server set in Settings. */
     open val server: HomeServer? get() = BrookstreamServer.fromSettings()

@@ -296,6 +296,9 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
     if (tab == 3 || tab == 0) tab = 1   // Discover and Latest are both part of Shows now
     LaunchedEffect(tab) { Settings.rememberTab(tab) }
     /** The settings page, opened from the logo; it slides in from the left. */
+    val studioContext = LocalContext.current
+    val studio = remember { StudioClient.get(studioContext) }
+    var studioOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var openShowId by rememberSaveable { mutableStateOf<String?>(null) }
     // Shows left by opening one of their Similar Shows; Back returns to them.
@@ -541,6 +544,9 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
                     else if (searching) IconButton(onClick = { searching = false; query = ""; searchAll = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search") }
                 },
                 actions = {
+                    if (studio != null && tab == 1 && show == null && episode == null && !searching) {
+                        TextButton(onClick = { studioOpen = true }) { Text("Studio") }
+                    }
                     if (title == null && show == null && episode == null && book == null && !searching) IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
                     if (searching && query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") }
                 },
@@ -683,6 +689,18 @@ fun App(repo: Repo, news: News, controller: MediaController?) {
         enter = slideInHorizontally(tween(280)) { -it } + fadeIn(tween(280)),
         exit = slideOutHorizontally(tween(220)) { -it } + fadeOut(tween(220))) {
         Surface(Modifier.fillMaxSize()) { SettingsScreen(repo) { settingsOpen = false } }
+    }
+
+    if (studioOpen && studio != null) {
+        StudioScreen(studio, { studioOpen = false }) { item ->
+            controller?.let {
+                it.setMediaItem(item)
+                it.setPlaybackSpeed(1f)
+                start(it)
+                studioOpen = false
+                fullPlayer = true
+            }
+        }
     }
 
     if (fullPlayer && playing != null && controller != null) {

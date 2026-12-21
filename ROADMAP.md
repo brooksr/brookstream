@@ -9,12 +9,9 @@ Open ideas, without release dates or support commitments. See the [README](READM
 
 ## Podcast creation
 
-An optional studio in Brookstream, backed by a user-configured add-on. Keep drafts private and make generation and publishing separate actions.
-
-1. **Create a show.** Set a title, description and profile. Offer cover art generation, title suggestions and description edits on request. Preview changes before accepting them.
-2. **Draft an episode.** Start with any combination of title, description, outline or script. Fill gaps, expand selected sections or read a finished script verbatim. Keep the original and allow edits.
-3. **Set the sound.** Save voice, length, pace, pauses, music and fades per show, with episode overrides. Sleep can gradually slow down, lengthen rests and fade to quiet. News can turn selected sources into a concise, dated newscast with attribution and links.
-4. **Review and publish.** Preview a passage, regenerate changed lines, mix the episode and check chapters against the final audio. Publish to a personal feed only after approval. Keep episode IDs stable across edits.
+- Preview a short passage before a full render, compare revisions and regenerate individual turns.
+- Add episode-specific voice and timing overrides, editable chapter markers and pronunciation hints.
+- Improve alignment between audiobook playback and discussion excerpts, including coverage indicators for missing text.
 
 ## Listening and playback
 

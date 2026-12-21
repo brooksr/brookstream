@@ -193,3 +193,23 @@ python3 -B -m unittest discover -s tests -t .
 Tests use fictional feeds and media, fake TMDB answers and a fake model, and never touch the network. The tests that cut audio need ffmpeg and skip without it.
 
 *This product uses the TMDB API but is not endorsed or certified by TMDB.*
+
+## Optional Podcast Studio
+
+Studio is a separate, single-owner service. The normal server does not start it.
+A provider supplies models, named voices, writing, covers, current news, audiobook passages,
+optional reviews and rendering. See `tests/test_studio.py` for a minimal test provider.
+The optional `studio_audio.render` mixer expects NumPy, FFmpeg and a provider that returns
+24 kHz mono float samples.
+
+Create one `Studio(private_directory, provider)` per owner. Call `schedule` once a minute with a
+timezone-aware local datetime. Run `studio_http.server((private_ip, port), studio, token, cert, key)`
+with a dedicated random token and TLS certificate. Pair through Android's `Addons.studio(context)`
+using the HTTPS endpoint, token and trusted certificate. Keep credentials out of the APK and feeds.
+Every request needs bearer authentication, including audio enclosures and `/feed/<show-id>.xml`.
+The token grants editing rights. Do not share it or expose the service publicly.
+
+Use a private storage location for source material, generated assets and voice caches. Daily and
+weekly jobs use the server's local calendar. Schedule changes affect future jobs. Book Club samples
+the past seven days and skips empty weeks. Text timings may be estimates. External review retrieval
+should be opt-in and restricted to the title.

@@ -152,6 +152,23 @@ Daily totals and display names stay on the device, outside Android backup and se
 Recording is on by default. Turn off **Record listening** to pause it or use **Clear all statistics**
 to erase totals without changing your queue or playback positions.
 
+## Podcast Studio (optional add-on)
+
+With a paired Studio provider, open **Shows → Studio** to create a private podcast. Choose a show
+profile, writing model, one or two voices, a music bed, length and schedule. Save the show and use
+**Generate cover** for artwork. Title suggestions and description edits are optional.
+
+On a show page, **Add episode** accepts a title, description, outline or script. **Expand** asks the
+writer to fill gaps. **Verbatim** uses your script directly. For two speakers, start turns with
+`A:` and `B:`. Completed episodes appear automatically. Use **Play**, **Script** or **Edit** on the
+show page. Editing keeps the episode ID. You can leave the screen while the provider renders.
+
+Studio requires [a configured provider](server/README.md#optional-podcast-studio). The standard APK
+has no provider. The provider stores show settings, scripts and media. The app caches private media
+for playback. If paired for Book Club, **Share audiobook passages** separately sends recent ranges
+and available text to that provider while listening statistics are enabled. Review search is optional
+and can send the book title to search services.
+
 ## Privacy
 
 - **Android app:** no account, analytics or third-party tracking. It talks only to the feed, directory, radio and news hosts you use, and to a server you configure. Listening history stays on the phone unless you set up a server. The server token is kept encrypted with a key in the Android Keystore.

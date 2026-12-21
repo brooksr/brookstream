@@ -79,8 +79,13 @@ class PlaybackService : MediaLibraryService() {
 
     private fun seekOwn(p: Player, ms: Long) { ownSeeks++; p.seekTo(ms) }
 
+    private val club by lazy { StudioClient.get(applicationContext)?.bookClub }
+
     private fun measure(p: Player, endPosition: Long? = null, stop: Boolean = false) {
-        if (!Settings.recordListening) return
+        if (!Settings.recordListening) {
+            club?.discard()
+            return
+        }
         val item = p.currentMediaItem
         val sample = if (stop || !p.isPlaying || item == null || PrivateStream.isPrivate(item.mediaId)) null else {
             val meta = item.mediaMetadata
@@ -93,6 +98,7 @@ class PlaybackService : MediaLibraryService() {
             ListeningSample(item.mediaId, kind, name?.toString()?.ifBlank { null } ?: "Unknown",
                 p.currentPosition, p.playbackParameters.speed, cleanOf(item), AdFree.info(item.mediaId))
         }
+        club?.measure(repo, sample?.takeIf { it.kind == "Books" }, endPosition, p.currentPosition)
         ListeningStore.meter.sample(android.os.SystemClock.elapsedRealtime(), java.time.LocalDate.now(),
             sample, endPosition ?: if (sample == null) p.currentPosition else null)
     }
