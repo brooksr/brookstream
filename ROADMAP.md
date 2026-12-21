@@ -165,6 +165,53 @@ Android already reads RSS and Atom, discovers feeds on websites and follows Goog
 - Highlight passages and add margin notes. Export selected text, notes and source links as Markdown for Obsidian or send them to Notion, Slack or Zapier through optional integrations.
 - Explore shared folders and dashboards for households or teams. Allow publishing a curated feed of public links and commentary with a preview that excludes personal notes, newsletters and private URLs.
 
+## Ideas for Watch
+
+Watch already shows availability by service and region, IMDb ratings and awards. The server matches local movies and shows to titles and reads local artwork. Android plays files directly, remembers a resume point on the device and uses FFmpeg for some audio and subtitle formats.
+
+### First picks for everyday viewing
+
+- **Continue Watching and Next Up.** Sync progress and watched status between Android and the browser per profile. Offer the next unwatched episode, keep autoplay optional and let viewers undo a mistaken completion.
+- **One result per title.** Search personal libraries and selected streaming services together. Group resolutions and editions under one title, show where each version plays and keep separate resume points for different cuts.
+- **Playback information.** Show the active video, audio and subtitle tracks, resolution, HDR mode and bitrate. When playback fails, identify the incompatible track and suggest another version or a supported conversion.
+- **Accessible track selection.** Switch languages, dubs, audio descriptions and captions during playback. Remember preferences by profile and allow exceptions for a series.
+- **Travel downloads.** Save a movie, episode or season from your server with a choice of quality and languages. Estimate storage first, resume interrupted downloads and reconcile progress after reconnecting.
+- **Skip recap, intro or credits.** Offer one-tap skips with undo. Keep automatic skipping opt-in, preserve cold opens and post-credit scenes, and test on episodes with different edits before trusting a match.
+
+### Video, audio and controls
+
+- Prefer direct play. If only the container is incompatible, repackage the streams without re-encoding. If a track or connection requires it, explore hardware-accelerated server transcoding with adaptive bitrate and resolution.
+- Publish tested combinations of client, container and codec. Cover MKV, MP4, AVI, HEVC/H.265 and AV1, and investigate playback of unencrypted ISO images with title selection.
+- Test 4K and 8K playback, HDR10, HDR10+ and Dolby Vision profiles on compatible displays. Offer HDR-to-SDR tone mapping when needed.
+- Distinguish audio decoded on the device from passthrough to a receiver. Check Dolby Atmos, Dolby TrueHD, DTS-HD Master Audio and 24-bit lossless output across supported devices.
+- Add speed control, chapter markers, thumbnail seeking, frame stepping, A–B repeat, optional video filters and an audio equalizer.
+- Add Android picture-in-picture and explore Google Cast, AirPlay and DLNA handoff. Preserve the position when switching screens and keep permanent server credentials off receivers.
+
+### Subtitles and accessibility
+
+- Find embedded tracks and nearby subtitle files by language. Test SRT, ASS/SSA, WebVTT and PGS. Offer font, size, color and background controls for text captions and scaling for image subtitles.
+- Adjust audio and subtitle offsets independently in milliseconds. Preview, reset and save corrections for the exact edition.
+- Offer opt-in subtitle search through providers such as OpenSubtitles. Show what title or file information leaves the device and preview timing before saving a match.
+
+### Library and discovery
+
+- Extend TMDB metadata with cast, trailers and episode details. Explore TVDB as an optional source. Prefer local .nfo files and artwork overrides, and preserve manual match corrections during rescans.
+- Group franchises in release or story order. Build custom watchlists, playlists and saved filters such as “unwatched films under 90 minutes available tonight.”
+- Flag newly available titles and returning series on selected services. Link to authorized commercial catalogs and explore free ad-supported streaming TV (FAST) channels where providers permit playback.
+- Explore optional two-way Trakt sync for watched status, progress and ratings. Preview conflicts before importing history and exclude private sessions.
+
+### Live TV and remote access
+
+- Connect over-the-air tuners and user-provided IPTV playlists to an electronic program guide (EPG). Schedule one-time or series DVR recordings, flag tuner conflicts and offer reversible commercial skips on recordings.
+- Browse NAS shares directly via SMB, NFS, WebDAV or FTP. Explore optional Google Drive, Dropbox and OneDrive playback without requiring a Brookstream server.
+- Document encrypted remote access through a VPN such as Tailscale or a self-managed HTTPS reverse proxy. Evaluate user-operated relays and bandwidth limits for slower connections.
+
+### Household and shared viewing
+
+- Give each profile its own home screen, viewing history and recommendations. Add PIN locks and age-rating restrictions, including a policy for unrated titles.
+- Allow revocable access to specific libraries with per-viewer bitrate limits, simultaneous stream limits and bandwidth quotas.
+- Explore watch parties with synchronized play, pause and seek, optional chat or voice reactions and recovery after buffering. Each viewer supplies their own authorized access to the title.
+
 ## Administration and distribution
 
 - Add a desktop command-line interface for listing and importing feeds, refreshing subscriptions, managing downloads and inspecting storage.
