@@ -102,6 +102,8 @@ def server(address, studio, token, cert, key):
                 obj=json.loads(self.rfile.read(size))
                 if self.path=='/suggest':
                     return self.result(studio.suggest(obj))
+                if self.path=='/sample':
+                    return self.result(studio.sample(obj))
                 if self.path=='/save':
                     obj.pop('slot',None)
                     return self.result(studio.update(obj))

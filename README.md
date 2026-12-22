@@ -165,6 +165,16 @@ asks the writer to fill gaps. **Verbatim** uses your script directly. For two sp
 a line starting `##` is a chapter title, timed when the episode is recorded. The script is the episode's transcript.
 Editing keeps the episode ID. You can leave the page while the provider renders.
 
+**Music** plays a soundscape under the whole episode: Dusk, Tide, Felt piano, Rain, Ocean, Stream, Night, Fireside or
+Brown noise, at a low, medium or high level, and an episode can use a different one from its show. **Intro and outro
+jingle** gives each show its own short tune (3 to 10 seconds). **New tune** picks another, and **Hear the music and
+jingle** plays your choices before you save.
+
+**Reading notes** in square brackets direct the voice and are never read aloud or shown in the transcript: `[pause 4s]`,
+`[long pause]`, `[softly]`, `[slowly]`, `[warmly]`, `[brightly]`, `[normal]`. A note lasts to the end of its line; on a line
+of its own, it applies to the next one. Every voice follows them as pace, loudness and rests. A voice that can
+act performs the note itself, so `[sighs]`, `[chuckles]` or `[with quiet wonder]` work too.
+
 Studio requires [a configured provider](server/README.md#optional-podcast-studio). The standard APK
 has no provider. The provider stores show settings, scripts and media. The app caches private media
 for playback. If paired for Book Club, **Share audiobook passages** separately sends recent ranges

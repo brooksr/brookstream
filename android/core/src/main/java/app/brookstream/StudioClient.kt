@@ -139,8 +139,8 @@ class StudioClient private constructor(context: Context, private val config: Stu
         return busy
     }
 
-    /** The script's spoken lines (chapter headings left out); A: and B: become the speakers. */
-    private fun scriptLines(script: String) = script.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { line ->
+    /** The script's spoken lines (chapter headings and [reading notes] left out); A: and B: become the speakers. */
+    private fun scriptLines(script: String) = script.lines().map { it.replace(NOTE, " ").replace(Regex(" {2,}"), " ").trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { line ->
         val m = Regex("^(?:Speaker |Host )?([AB12]):\\s*", RegexOption.IGNORE_CASE).find(line)
         Line(0, m?.groupValues?.get(1)?.uppercase()?.let { if (it == "B" || it == "2") "B" else "A" }.orEmpty(), m?.let { line.substring(it.range.last + 1) } ?: line)
     }
@@ -155,6 +155,7 @@ class StudioClient private constructor(context: Context, private val config: Stu
     }
 
     companion object {
+        private val NOTE = Regex("\\[[^\\[\\]]{1,200}]")
         /** An episode's audio, which [dataSource] fetches over the authenticated connection. */
         const val AUDIO = "studio-audio:"
         fun studioId(id: String) = id.removePrefix(Repo.STUDIO)

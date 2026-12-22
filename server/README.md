@@ -199,8 +199,14 @@ Tests use fictional feeds and media, fake TMDB answers and a fake model, and nev
 Studio is a separate, single-owner service. The normal server does not start it.
 A provider supplies models, named voices, writing, covers, current news, audiobook passages,
 optional reviews and rendering. See `tests/test_studio.py` for a minimal test provider.
-The optional `studio_audio.render` mixer expects NumPy, FFmpeg and a provider that returns
-24 kHz mono float samples.
+The optional `studio_audio.render` mixer expects NumPy, FFmpeg and a provider whose `speak(voice, text, speed)` returns
+24 kHz mono float samples. It records passages of up to `provider.passage` letters (320) in one take, sets the pauses
+the voice left between sentences, removes each take's hiss, matches loudness, and runs one unbroken room tone and
+soundscape underneath. The soundscapes and jingles are synthesized (`studio_sound.py`), so there is nothing to license.
+Name the voices that perform written direction in `provider.directed`: their reading notes stay in the text, as in
+`[whispers] Come and see.`; for the others, notes become pace and loudness and never reach `speak`.
+A provider's `sample(show, path)` (`studio_audio.sample`) serves the app's music preview. A provider with its own
+`render` gets the script's `[reading notes]` in the text: use `studio.reading` or `studio.unnoted` on each line.
 
 Create one `Studio(private_directory, provider)` per owner. Call `schedule` once a minute with a
 timezone-aware local datetime. Run `studio_http.server((private_ip, port), studio, token, cert, key)`

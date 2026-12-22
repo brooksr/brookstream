@@ -108,6 +108,46 @@ internal fun StudioBar(client: StudioClient, repo: Repo, showId: String, edit: (
     }
 }
 
+/** Plays a show's music and jingle, without speech, to choose them by. Stops when the form changes or closes. */
+@Composable
+private fun SoundSample(client: StudioClient, form: JSONObject, showId: String) {
+    val keys = listOf("profile" to "Meditation", "bed" to "Dusk", "level" to "Medium", "jingle" to "5 seconds")
+    val body = JSONObject().put("showId", showId).put("tune", form.optInt("tune"))
+    for ((k, default) in keys) body.put(k, form.optString(k, default))
+    val choice = body.toString()
+    val scope = rememberCoroutineScope()
+    var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf("") }
+    DisposableEffect(choice) { onDispose { player?.release(); player = null; problem = "" } }
+    val current by rememberUpdatedState(choice)
+    if (body.getString("bed") == "Off" && body.getString("jingle") == "Off") return
+    TextButton(enabled = !loading, onClick = {
+        if (player != null) { player?.release(); player = null } else {
+            loading = true
+            scope.launch {
+                try {
+                    val file = client.asset(client.request("sample", JSONObject(choice)).getString("audio"))
+                    if (current == choice) player = android.media.MediaPlayer().apply {
+                        try {
+                            setDataSource(file.path)
+                            setOnCompletionListener { player?.release(); player = null }
+                            prepare()
+                            start()
+                        } catch (e: Exception) { release(); throw e }
+                    }
+                    problem = ""
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                } catch (e: Exception) { problem = e.message ?: "Please retry." }
+                finally { loading = false }
+            }
+        }
+    }) { Text(if (loading) "Preparing…" else if (player != null) "Stop" else "Hear the music and jingle") }
+    if (problem.isNotEmpty()) Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
+private fun newTune() = (1..Int.MAX_VALUE - 1).random()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StudioScreen(client: StudioClient, target: StudioTarget, close: () -> Unit, openShow: (String) -> Unit) {
@@ -141,9 +181,9 @@ internal fun StudioScreen(client: StudioClient, target: StudioTarget, close: () 
     LaunchedEffect(Unit) {
         runCatching { client.request("library") }.onSuccess { library = it }.onFailure { message = it.message ?: "Studio unavailable" }
         when (target.edit) {
-            "show" -> edit("show", client.item(selected) ?: JSONObject())
+            "show" -> edit("show", client.item(selected) ?: JSONObject().put("tune", newTune()))
             "episode" -> edit("episode", target.episodeId?.let { client.item(selected, it) } ?: JSONObject())
-            "new" -> edit("show")
+            "new" -> edit("show", JSONObject().put("tune", newTune()))
         }
     }
     Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
@@ -200,6 +240,16 @@ internal fun StudioScreen(client: StudioClient, target: StudioTarget, close: () 
                         Picker("Co-host", form.optString("second", voices[1]), voices) { set("second", it) }
                     }
                     Picker("Music", form.optString("bed", "Dusk"), catalog.names("beds")) { set("bed", it) }
+                    // An older Studio has neither: then leave them out.
+                    if (catalog.has("levels")) {
+                        if (form.optString("bed", "Dusk") != "Off")
+                            Picker("Music level", form.optString("level", "Medium"), catalog.names("levels")) { set("level", it) }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Picker("Intro and outro jingle", form.optString("jingle", "5 seconds"), catalog.names("jingles")) { set("jingle", it) }
+                            if (form.optString("jingle", "5 seconds") != "Off") TextButton(onClick = { set("tune", newTune()) }) { Text("New tune") }
+                        }
+                        SoundSample(client, form, selected)
+                    }
                     Picker("Target minutes", form.optString("minutes", "3"), listOf("1", "2", "3", "5", "10", "15", "20", "30")) { set("minutes", it.toInt()) }
                     Picker("Schedule", form.optString("schedule", "Manual"), catalog.names("schedules")) { set("schedule", it) }
                     Text("Schedules use server time. Covers and audio stay in your private library.", style = MaterialTheme.typography.bodySmall)
@@ -207,8 +257,11 @@ internal fun StudioScreen(client: StudioClient, target: StudioTarget, close: () 
                     field("outline", "Outline or notes", 3)
                     field("script", "Script", 6)
                     Picker("Writing", form.optString("mode", "Expand"), listOf("Expand", "Verbatim")) { set("mode", it) }
+                    if (catalog.has("levels")) Picker("Music", form.optString("bed").ifEmpty { "Same as show" },
+                        listOf("Same as show") + catalog.names("beds")) { set("bed", if (it == "Same as show") "" else it) }
                     Text("Expand writes from any starting point (news and book club episodes bring their own material). Verbatim reads " +
-                        "your script as written. For two speakers use A: and B: on separate lines; a line starting ## is a chapter title.",
+                        "your script as written. For two speakers use A: and B: on separate lines; a line starting ## is a chapter title. " +
+                        "Reading notes in square brackets are followed, not read aloud: [pause 4s], [softly], [slowly], [brightly], [normal].",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Button(enabled = !busy, onClick = { action {
@@ -233,7 +286,7 @@ internal fun StudioScreen(client: StudioClient, target: StudioTarget, close: () 
                 Text("Your private shows", style = MaterialTheme.typography.headlineSmall)
                 Text("They're listed on the Shows page under My Podcast. New episodes appear there as soon as they're ready.",
                     style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = { edit("show") }) { Text("Create podcast") }
+                Button(onClick = { edit("show", JSONObject().put("tune", newTune())) }) { Text("Create podcast") }
                 shows.forEach { s ->
                     ElevatedCard(onClick = { openShow(Repo.STUDIO + s.getString("id")) }, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
